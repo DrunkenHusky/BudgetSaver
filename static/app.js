@@ -216,7 +216,10 @@ function render() {
       .join(
         '',
       )}</nav><div class="row tools">${btn('orbit', 'orbit', `<span>Orbit ${D.orbit.connected ? 'verbunden' : 'verbinden'}</span>`, 'orbit')}${sq('settings', 'settings', 'Einstellungen', '')}</div></div>`
-  if (page === 'list') renderList()
+  if (page === 'list') {
+    renderList()
+    autoResolve()
+  }
   if (page === 'delivery') deliveryView.render().catch((err) => toast(err.message))
   else deliveryView.stop()
   if (page === 'sales') salesPage()
@@ -242,15 +245,17 @@ function hero() {
   const p = D.plan,
     partial = p.count < p.rows.length
   const text =
-    p.saved > 0
-      ? `<span class="pill">${ic('trending-down')}${money(p.saved)} gespart</span><span>gegenüber ${label(p.baseline.shop)} allein</span>`
-      : partial
-        ? `<button class="plain" data-do="singles">${p.count} von ${p.rows.length} Artikeln mit Preis ${ic('chevron-right')}</button>`
-        : !p.rows.length
-          ? 'Füge deinen ersten Artikel hinzu.'
-          : p.baseline
-            ? 'Günstigster vollständiger Einkauf'
-            : 'Kein Einzelladen mit allen Preisen'
+    p.premium > 0
+      ? 'Mit Vorlieben · ' + money(p.premium) + ' über dem Tiefstpreis'
+      : p.saved > 0
+        ? `<span class="pill">${ic('trending-down')}${money(p.saved)} gespart</span><span>gegenüber ${label(p.baseline.shop)} allein</span>`
+        : partial
+          ? `<button class="plain" data-do="singles">${p.count} von ${p.rows.length} Artikeln mit Preis ${ic('chevron-right')}</button>`
+          : !p.rows.length
+            ? 'Füge deinen ersten Artikel hinzu.'
+            : p.baseline
+              ? 'Günstigster vollständiger Einkauf'
+              : 'Kein Einzelladen mit allen Preisen'
   return `<section class="hero"><h2>${ic('wallet')}${partial ? 'Zwischensumme' : 'Optimierter Einkauf'}</h2><div class="sum"><span class="currency">CHF</span> ${(p.total / 100).toFixed(2)}</div><div class="saving">${text}</div></section>`
 }
 function route() {
@@ -322,12 +327,68 @@ function rows() {
     )
   )
 }
+// A saved list is processed in the background. Typing never triggers a paid request.
+let smartKey = '',
+  smartNotice = '',
+  smartSeq = 0
+function autoResolve() {
+  if (!D.smart.enabled) {
+    smartKey = ''
+    smartNotice = ''
+    smartSeq++
+    return
+  }
+  if (page !== 'list' || trip) return
+  const names = D.plan.rows.filter((r) => !r.done).map((r) => r.name)
+  if (!names.length) return
+  const key = JSON.stringify([D.prefs.active, D.smart.model, names, D.sources.map((s) => s.success)])
+  const display = (msg) => {
+    smartNotice = msg
+    if ($('#smartStatus')) $('#smartStatus').textContent = msg
+  }
+  if (key === smartKey) return
+  smartKey = key
+  const seq = ++smartSeq
+  display('KI prüft passende Produkte …')
+  api('resolve', 'POST', {})
+    .then(async (info) => {
+      if (seq !== smartSeq) return
+      if (info.status === 'fallback') return display('KI nicht erreichbar · lokale Treffer')
+      if (info.status === 'off') return display('KI-Suche ausgeschaltet')
+      display(
+        info.count +
+          (info.count === 1 ? ' Suchbegriff geprüft' : ' Suchbegriffe geprüft') +
+          (info.embedded ? ' · mit Ähnlichkeitssuche' : '') +
+          (names.length > 40 ? ' · maximal 40' : ''),
+      )
+      if (page !== 'list' || trip || info.status === 'cached') return
+      const item = $('#detailRow')
+      await reload()
+      const row = item && rowById(item.dataset.row)
+      if (row && item.isConnected && modal.open) await detail(row)
+    })
+    .catch(() => {
+      if (seq === smartSeq) display('KI-Abfrage unterbrochen · lokale Treffer')
+    })
+}
+function evidence(o) {
+  if (!o.match) return ''
+  const lines = [
+    o.match + ' · ' + (o.confidence === 'prüfen' ? 'Bitte prüfen' : 'Trefferqualität ' + o.confidence),
+    ...(o.reasons || []).filter((r) => r !== o.match),
+  ]
+  if (o.over_budget) lines.push('Über deiner Preisgrenze')
+  if (o.premium) lines.push('Aufpreis ' + money(o.premium))
+  if (o.per_wash) lines.push(money(o.per_wash) + ' pro Waschgang')
+  return '<small class="subline match-note">' + lines.map(e).join(' · ') + '</small>'
+}
 function renderList() {
   if (trip) return renderTrip()
   const k = D.prefs.active,
     n = D.plan.rows.length
   root.innerHTML = `<div class="spread heading"><div class="row"><h1><button data-do="lists">${titles[k]} ${ic('chevron-down')}</button></h1>${k === 'sample' ? '<button data-do="lists" class="pill">Beispielliste</button>' : ''}</div><div class="row">${refreshBtn()}${plus()}</div></div>
  <div class="layout"><div class="column">${hero()}
+ ${D.smart.enabled ? `<section class="smart-bar row card">${ic('sparkles')}<button class="grow text-left" data-do="household"><strong>KI-Produktsuche</strong><small id="smartStatus" aria-live="polite">${e(smartNotice || D.smart.model)}</small></button>${sq('smartRefresh', 'refresh-cw', 'Produktsuche prüfen')}</section>` : D.smart.requested ? note('KI-Modell nicht verfügbar. Prüfe die Haushaltseinstellungen.') : ''}
  <section class="card article-card"><div class="section-head spread"><div class="row"><h2>Einkaufsliste</h2><span class="count">${n}</span></div><div class="row">${sq('filter', 'search', 'Liste durchsuchen')}<div class="vert"></div><button class="order" aria-label="Sortieren" data-do="sort">${ic('arrow-down-up')}Sortieren ${ic('chevron-down')}</button></div></div>
  <div class="pad ${filter ? '' : 'hidden'}" id="listSearch">${searchField('searchList', 'Liste durchsuchen', filter)}</div>
  <div id="rows">${rows()}</div></section></div>
@@ -442,7 +503,7 @@ function editArticle(r = {}) {
     await reload()
     const article = rowById(data.id || r.id)
     if (!article || modal.open || page !== 'list') return
-    if (!article.alternatives.length) {
+    if (!article.alternatives.length && !D.smart.enabled) {
       await detail(article)
     } else toast('Artikel gespeichert.')
   })
@@ -491,7 +552,9 @@ function settings() {
    .join('')}</div>
  ${field('fee', 'Kosten pro zusätzlichem Laden (CHF)', (p.fee / 100).toFixed(2), 'number', 'min="0" max="50" step="0.01" required inputmode="decimal"')}
  <p class="small">Der Plan deckt möglichst viele Artikel ab. Unter gleich vollständigen Plänen gewinnt der günstigste inklusive Zusatzkosten.</p>
- ${submit('Speichern')}<div class="rule"><h4>Verbindungen</h4>
+ ${submit('Speichern')}<div class="rule">
+ <button type="button" data-do="household" class="choice">${ic('sparkles')}<span class="grow">Produktsuche &amp; Haushalt</span><small>${D.smart.enabled ? 'KI aktiv' : 'Vorlieben'}</small>${ic('chevron-right')}</button>
+ <h4>Verbindungen</h4>
  <button type="button" data-do="orbit" class="choice">${ic('orbit')}<span class="grow">Orbit</span><small>${D.orbit.connected ? 'Verbunden' : 'Verbinden'}</small>${ic('chevron-right')}</button>
  <button type="button" data-do="sources" class="choice">${ic('refresh-cw')}<span class="grow">Preisabruf</span><small>Alle ${D.interval} Stunden</small>${ic('chevron-right')}</button>
  <div class="choice">${ic('server')}<span class="grow">MCP-Server</span><small>${D.mcp ? 'HTTP + stdio' : 'Lokal · stdio'}</small></div>
@@ -549,11 +612,12 @@ function storeDetail(s) {
       .join('')}</div>`,
   )
 }
-function priceLine(o, chosen) {
+function priceLine(o, chosen, remember = false) {
   return `<div class="logo-row">${logo(o.shop)}<div class="grow"><b>${label(o.shop)}</b> ${chosen ? '<span class="pill good">Im Plan</span>' : promo(o)}
  <small>${e(o.name)} · ${o.packs} × ${qty(o)}<br>${money(o.cents)} pro Packung · ${money(o.per)}/${o.base}</small>
  ${o.condition ? `<small class="danger">${e(o.condition)}</small>` : ''}
- <small>${source(o)} · ${o.valid_to ? 'bis ' + date(o.valid_to) : date(o.observed)}</small></div>
+ <small>${source(o)} · ${o.valid_to ? 'bis ' + date(o.valid_to) : date(o.observed)}</small>
+ ${evidence(o)}${remember && o.status === 'current' && o.match !== 'Gemerkt' ? btn('remember:' + o.id, 'bookmark', o.confidence === 'prüfen' ? 'Ersatz merken' : 'Merken', 'soft remember') : ''}</div>
  <b class="money">${money(o.total)}</b></div>`
 }
 async function detail(r) {
@@ -566,11 +630,15 @@ async function detail(r) {
   const best = result.history.best
   show(
     r.name,
-    `<div class="stack">
+    `<div class="stack" id="detailRow" data-row="${r.id}">
  <div class="row">${thumb(r.best || result.offers[0])}<div class="grow"><b>${qty(r)} benötigt</b><small class="subline">${unique.size} von 6 Läden mit Preis</small></div>${D.prefs.active !== 'orbit' ? sq('edit:' + r.id, 'pencil', 'Bearbeiten', '') : ''}</div>
  ${['g', 'kg', 'l', 'ml', 'cl', 'dl', 'Stk'].includes(r.unit) ? btn('lookup:' + r.id, 'search', 'Live bei Coop & Migros suchen', 'soft') + '<small id="liveInfo"></small>' : ''}
- <div><h3>Aktuelle Preise</h3>${unique.size ? [...unique.values()].map((o) => priceLine(o, r.best?.id === o.id)).join('') : '<p class="mt">Kein vergleichbarer Preis gefunden.</p>'}</div>
- ${more.length ? `<details><summary>Weitere Angebote und Bedingungen (${more.length})</summary>${more.map((o) => priceLine(o, false)).join('')}</details>` : ''}
+ ${D.smart.enabled ? btn('smartQuery:' + r.id, 'sparkles', 'Mit KI prüfen', 'soft') : ''}
+ ${result.hints.length && !result.offers.some((o) => result.hints.includes(o.name)) ? note('Zuletzt bevorzugt · ' + e(result.hints[0]) + '. Derzeit ohne passendes Angebot.') : ''}
+ ${result.offers.some((o) => o.over_budget) ? note('Ein Wunschprodukt liegt mehr als ' + D.smart.max_premium + ' % über dem günstigsten Treffer. Rappen bevorzugt dafür eine günstigere Alternative.') : ''}
+ <div><h3>Aktuelle Preise</h3>${unique.size ? [...unique.values()].map((o) => priceLine(o, r.best?.id === o.id, true)).join('') : '<p class="mt">Kein vergleichbarer Preis gefunden.</p>'}</div>
+ ${more.length ? `<details><summary>Weitere Angebote und Bedingungen (${more.length})</summary>${more.map((o) => priceLine(o, false, true)).join('')}</details>` : ''}
+ ${result.suggestions.length ? `<section><h3>Mögliche Ersatzprodukte</h3><p class="small">Erst nach deiner Bestätigung können diese Produkte in den Einkaufsplan kommen. Prüfe Sorte und Zutaten.</p>${result.suggestions.map((o) => priceLine(o, false, true)).join('')}</section>` : ''}
  <button class="inset spread text-left" data-do="history:${r.id}"><span>${best ? `Tiefstpreis · ${money(best.total)} bei ${label(best.shop)}<small class="subline">${date(best.observed)} · letzte 90 Tage</small>` : 'Preisverlauf öffnen'}</span>${ic('chevron-right')}</button>
  ${note('Preise für ganze Packungen. Die günstigste Einzelposition kann vom Plan abweichen, wenn du die Anzahl Läden begrenzt.')}
  </div>`,
@@ -590,7 +658,7 @@ function salesPage() {
   root.innerHTML = `<div class="heading spread"><h1>Aktionen</h1>${refreshBtn()}</div>
  <div class="filter">${searchField('query', 'Produkte durchsuchen', sales.term)}
  ${select('market', { '': 'Alle Läden', ...D.shops }, sales.shop, 'aria-label="Laden"')}
- ${select('type', { yes: 'Nur Aktionen', no: 'Alle Preise' }, sales.promo, 'aria-label="Preise"')}</div><div id="products"></div>`
+ ${select('type', { yes: 'Nur Aktionen', no: 'Alle Preise' }, sales.promo, 'aria-label="Preise"')}</div>${D.smart.enabled ? btn('smartQuery:', 'sparkles', 'Mit KI prüfen', 'soft') : ''}<div id="products"></div>`
   const query = $('#query')
   const doFind = delay(() => {
     if (query.isConnected) findSales(0)
@@ -633,7 +701,7 @@ async function findSales(offset) {
      (
        o,
        i,
-     ) => `<section class="card product"><div class="spread">${shop(o.shop)}${promo(o)}</div>${thumb(o)}<div class="title grow">${e(o.name)}<small class="subline">${qty(o)}</small></div>
+     ) => `<section class="card product"><div class="spread">${shop(o.shop)}${promo(o)}</div>${thumb(o)}<div class="title grow">${e(o.name)}<small class="subline">${qty(o)}</small>${o.match && o.match !== 'Regeln' ? evidence(o) : ''}</div>
  <div class="spread wrap"><div class="money">${money(o.cents)}</div>${o.regular ? `<s>${money(o.regular)}</s>` : ''}</div>
  <small>${o.valid_to ? 'Bis ' + date(o.valid_to) : 'Stand ' + date(o.observed)}${o.condition ? `<br><b class="danger">${e(o.condition)}</b>` : ''}${o.url ? source(o) : ' · Prospekt'}</small>
  ${o.condition ? btn('pick:' + i, 'info', 'Bedingung', 'soft') : btn('pick:' + i, 'plus', 'Zur Liste', 'soft')}</section>`,
@@ -854,6 +922,45 @@ async function act(el) {
     case 'limit':
       await saveConfig({ limit: Number(value) })
       break
+    case 'household':
+      await householdView.open()
+      break
+    case 'remember': {
+      const r = rowById($('#detailRow').dataset.row)
+      el.disabled = true
+      try {
+        await api('household/remember', 'POST', { query: r.name, product_id: Number(value) })
+        await reload()
+        if (el.isConnected && modal.open) await detail(rowById(r.id) || r)
+      } finally {
+        el.disabled = false
+      }
+      break
+    }
+    case 'smartQuery': {
+      const r = rowById(value)
+      const term = r?.name || sales.term.trim()
+      if (!term) return toast('Gib zuerst einen Suchbegriff ein.')
+      el.disabled = true
+      el.innerHTML = ic('loader-circle', 'spin') + 'Produkte werden geprüft …'
+      try {
+        const info = await api('resolve', 'POST', { query: term })
+        if (r) {
+          await reload()
+          if (el.isConnected && modal.open) await detail(rowById(value) || r)
+        } else if (page === 'sales') await findSales(0)
+        if (info.status === 'fallback') toast('KI nicht erreichbar. Es gelten die lokalen Treffer.')
+        else if (info.status === 'off') toast('Die KI-Suche ist ausgeschaltet.')
+      } finally {
+        el.disabled = false
+        el.innerHTML = ic('sparkles') + 'Mit KI prüfen'
+      }
+      break
+    }
+    case 'smartRefresh':
+      smartKey = ''
+      autoResolve()
+      break
     case 'settings':
       settings()
       break
@@ -862,6 +969,9 @@ async function act(el) {
       break
     case 'singles':
       singles()
+      break
+    case 'smartDelivery':
+      await deliveryView.resolve(el)
       break
     case 'onlineRefresh':
       await deliveryView.compare('refresh')

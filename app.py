@@ -18,14 +18,26 @@ from fastapi.staticfiles import StaticFiles
 from mcp.server.transport_security import TransportSecuritySettings
 from PIL import Image
 
+import ai_provider
 import auth
 import crawler
 import delivery
 import documents
+import household
+import matching
 import orbit
 import prices
+import semantic
 import storage
-from api_models import Article, Import, Login, Settings
+from api_models import (
+    Article,
+    ForgetSelection,
+    Import,
+    Login,
+    Resolve,
+    Selection,
+    Settings,
+)
 from config import DATA, INTERVAL, ORIGIN, ROOT, SHOPS, today
 from mcp_server import server
 
@@ -161,7 +173,10 @@ def index_data():
     prefs = storage.settings()
     rows = storage.items(prefs["active"])
     offers = storage.records()
-    shopping = prices.plan(rows, offers, prefs["limit"], prefs["fee"], prefs["enabled"])
+    matcher = matching.Matcher([r["name"] for r in rows])
+    profile = matcher.context.profile
+    cfg, model, active = semantic.settings(profile)
+    shopping = prices.plan(rows, offers, prefs["limit"], prefs["fee"], prefs["enabled"], matcher=matcher)
     with storage.db() as c:
         counts = {row[0]: row[1] for row in c.execute("SELECT list,count(*) FROM items GROUP BY list")}
         imports = [dict(r) for r in c.execute("SELECT * FROM imports ORDER BY id DESC")]
@@ -173,6 +188,14 @@ def index_data():
         orbit=orbit.state(),
         plan=shopping,
         ai=documents.ai_configured(),
+        smart=dict(
+            enabled=active,
+            requested=profile.enabled,
+            model=model,
+            configured=cfg["configured"],
+            classified=len(matcher.rules),
+            max_premium=profile.max_premium,
+        ),
         mcp=bool(key),
         interval=INTERVAL,
         sources=storage.overview(offers),
@@ -234,6 +257,58 @@ def remove_item(pk: int):
     return {"ok": True}
 
 
+@app.get("/api/household")
+def household_settings():
+    provider = ai_provider.config()
+    provider.pop("namespace", None)
+    return dict(profile=household.load().model_dump(), provider=provider, memory=household.memory())
+
+
+@app.put("/api/household")
+def update_household(profile: household.Profile):
+    config, _, enabled = semantic.settings(profile)
+    if profile.enabled and not enabled:
+        raise HTTPException(400, "Bitte den KI-Anbieter und das Modell konfigurieren.")
+    if profile.model and profile.model not in config["models"]:
+        if profile.enabled:
+            raise HTTPException(400, "Das Modell ist nicht verfügbar.")
+        profile.model = ""
+    household.save(profile)
+    return {"ok": True}
+
+
+@app.post("/api/household/remember")
+def remember(body: Selection):
+    with storage.db() as c:
+        row = c.execute("SELECT * FROM prices WHERE id=?", (body.product_id,)).fetchone()
+    if (
+        not row
+        or prices.status(dict(row), today()) != "current"
+        or household.Context().blocked(row["name"])
+    ):
+        raise HTTPException(400, "Dieses Produkt ist aktuell nicht auswählbar.")
+    try:
+        household.remember(body.query, row["name"])
+    except ValueError as err:
+        raise HTTPException(400, str(err)) from None
+    return {"ok": True}
+
+
+@app.post("/api/household/forget")
+def forget_selection(body: ForgetSelection):
+    try:
+        household.forget(body.query)
+    except ValueError as err:
+        raise HTTPException(400, str(err)) from None
+    return {"ok": True}
+
+
+@app.post("/api/resolve")
+def resolve(body: Resolve):
+    terms = [body.query] if body.query else [r["name"] for r in storage.items() if not r["done"]]
+    return semantic.resolve(terms, storage.records())
+
+
 @app.get("/api/delivery")
 def delivery_config():
     return delivery.preferences()
@@ -263,21 +338,22 @@ def search(
     take: int = Query(25, ge=1, le=80),
 ):
     day = today()
-    query = prices.norm(q)
+    matcher = matching.Matcher([q])
     opts = []
     for o in storage.records():
         if shop and o["shop"] != shop or promo and not o["promo"]:
             continue
-        if query and not (query in prices.norm(o["name"]) or prices.matches(query, o["name"])):
-            continue
         tag = prices.status(o, day)
         if tag not in ("current", "conditional"):
             continue
-        opts.append(dict(o, status=tag))
+        meta = matcher.search(q, o)
+        if meta is not None:
+            opts.append(dict(o, status=tag, **meta))
     opts.sort(
         key=lambda o: (
             o["status"] != "current",
-            bool(query) and not prices.matches(query, o["name"]),
+            o.get("confidence") == "prüfen",
+            -o.get("preference", 0),
             -(1 - o["cents"] / o["regular"] if o["regular"] else 0),
             not o["promo"],
             len(o["name"]),
@@ -295,20 +371,31 @@ def compare(
     days: int = Query(90, ge=1, le=365),
 ):
     item = dict(name=name, quantity=quantity, unit=unit)
-    opts = prices.comparison(item, storage.records())
+    matcher = matching.Matcher([name])
+    opts = prices.comparison(item, storage.records(), matcher=matcher, suggestions=True)
+    suggestions = [o for o in opts if o["confidence"] == "prüfen" and o["status"] == "current"][:6]
+    opts = [o for o in opts if o["confidence"] != "prüfen"]
     ranking = []
     for shop in SHOPS:
         matches = [o for o in opts if o["shop"] == shop and o["status"] in ("current", "conditional")]
         if matches:
             matches.sort(key=lambda o: o["status"] != "current")
             ranking.extend(matches[:5])
-    ranking.sort(key=lambda o: (o["status"] != "current", o["total"]))
-    return dict(offers=ranking, history=prices.history(item, storage.records(days, item), days))
+    ranking.sort(key=lambda o: (o["status"] != "current", matching.priority(o)))
+    return dict(
+        offers=ranking,
+        suggestions=suggestions,
+        hints=matcher.hints[name],
+        history=matching.filtered_history(item, days, matcher.context),
+    )
 
 
 @app.post("/api/lookup")
 def supplement(article: Article):
-    return crawler.lookup([article.name])
+    result = crawler.lookup([article.name])
+    if household.load().enabled:
+        result["ai"] = semantic.resolve([article.name], storage.records())
+    return result
 
 
 @app.post("/api/refresh")

@@ -46,6 +46,7 @@ jobs:
           python qa/galaxy_touch.py --cpu 1 --out "$RUNNER_TEMP/touch"
           python qa/delivery_touch.py --out "$RUNNER_TEMP/delivery"
           python qa/test_cart_helper.py
+          python qa/smart_touch.py --out "$RUNNER_TEMP/smart"
 
   smoke:
     runs-on: ${{ matrix.runner }}

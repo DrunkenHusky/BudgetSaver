@@ -160,6 +160,24 @@ def matches(query, name):
         return True
     if not _terms(query).issubset(_terms(name)):
         return False
+    if not compatible(query, name):
+        return False
+    words = set(n.split())
+    for key in q.split():
+        group = REVERSE.get(key, key)
+        if key in words:
+            continue
+        if key != group and group in ("milch", "pasta", "mehl", "brot", "kaffee", "reis", "kase", "butter"):
+            return False
+        if not words.intersection(GROUPS.get(group, [])):
+            return False
+    return True
+
+
+@lru_cache(maxsize=20000)
+def compatible(query, name):
+    """Hard product exclusions, shared with non-literal retrieval."""
+    q, n = norm(query), norm(name)
     words = set(n.split())
     requested = set(q.split())
     if (words & NOT_FOOD) - requested:
@@ -187,12 +205,6 @@ def matches(query, name):
     for key in requested:
         group = REVERSE.get(key, key)
         if (words & set(PAIR_EXCLUDE.get(key, PAIR_EXCLUDE.get(group, [])))) - requested:
-            return False
-        if key in words:
-            continue
-        if key != group and group in ("milch", "pasta", "mehl", "brot", "kaffee", "reis", "kase", "butter"):
-            return False
-        if not words.intersection(GROUPS.get(group, [])):
             return False
     return True
 
@@ -293,17 +305,28 @@ def price_for(item, o):
     }
 
 
-def comparison(item, offers, day=None):
+def comparison(item, offers, day=None, *, matcher=None, suggestions=False):
     day = day or today()
     candidates = []
     for o in offers:
-        if not matches(item["name"], o["name"]):
+        evidence = {}
+        if matcher:
+            evidence = matcher.check(item["name"], o)
+            if not evidence or (not suggestions and evidence["confidence"] == "prüfen"):
+                continue
+        elif not matches(item["name"], o["name"]):
             continue
         choice = price_for(item, o)
         if choice:
+            choice.update(evidence)
             choice["status"] = status(o, day)
             candidates.append(choice)
-    candidates.sort(key=lambda x: (x["total"], x["per"], x["shop"], x["name"]))
+    if matcher:
+        from matching import annotate
+
+        annotate(candidates, matcher.context.profile.max_premium)
+    else:
+        candidates.sort(key=lambda x: (x["total"], x["per"], x["shop"], x["name"]))
     return candidates
 
 
@@ -347,28 +370,45 @@ def history(item, offers, days=90):
     )
 
 
-def plan(items, offers, limit=2, fee=0, enabled=None):
+def plan(items, offers, limit=2, fee=0, enabled=None, *, matcher=None):
     enabled = enabled if enabled is not None else list(SHOPS)
     day = today()
     # Index only requested terms, once per request. No shop data survives a write or date change.
     requested = {term for item in items for term in _terms(item["name"])}
     index = defaultdict(list)
+    extra_names = defaultdict(list)
+    if matcher:
+        for item in items:
+            for name in matcher.extras(item["name"]):
+                extra_names[name]
     for o in offers:
         if o["shop"] in enabled:
+            if o["name"] in extra_names:
+                extra_names[o["name"]].append(o)
             for term in requested.intersection(_terms(o["name"])):
                 index[term].append(o)
     prepared = []
+    economic = []
     past = []
     cutoff = (day - timedelta(days=364)).isoformat()
     for item in items:
         # A match must contain every requested term, so the smallest bucket suffices.
         candidates = min((index[t] for t in _terms(item["name"])), key=len, default=())
-        ranked = comparison(item, candidates, day)
+        if matcher:
+            other = (o for name in matcher.extras(item["name"]) for o in extra_names[name])
+            candidates = list({id(o): o for o in (*candidates, *other)}.values())
+        ranked = comparison(item, candidates, day, matcher=matcher)
         by_shop = {}
         for o in ranked:
             if o["status"] == "current":
                 by_shop.setdefault(o["shop"], o)
         prepared.append(list(by_shop.values()))
+        economic.append(
+            sorted(
+                (o for o in ranked if o["status"] == "current"),
+                key=lambda o: (o["total"], o["per"], o["shop"], o["name"]),
+            )
+        )
         past.append(
             None
             if by_shop
@@ -385,29 +425,46 @@ def plan(items, offers, limit=2, fee=0, enabled=None):
             )
         )
 
+    has_preferences = bool(matcher and any(o["preference"] for opts in prepared for o in opts))
+    ceiling = matcher.context.profile.max_premium if matcher else 0
     plans = []
     for k in range(1, min(limit, len(enabled)) + 1):
         for combo in combinations(enabled, k):
-            picks = [next((o for o in options if o["shop"] in combo), None) for options in prepared]
-            used = {o["shop"] for o in picks if o}
-            if k > 1 and len(used) != k:
-                continue
-            subtotal = sum(o["total"] for o in picks if o)
-            plans.append(
-                dict(
-                    shops=list(combo),
-                    count=sum(o is not None for o in picks),
-                    picks=picks,
-                    subtotal=subtotal,
-                    fee=fee * (k - 1),
-                    total=subtotal + fee * (k - 1),
+            for source in [prepared, economic] if has_preferences else [prepared]:
+                picks = [next((o for o in options if o["shop"] in combo), None) for options in source]
+                used = {o["shop"] for o in picks if o}
+                if k > 1 and len(used) != k:
+                    continue
+                subtotal = sum(o["total"] for o in picks if o)
+                plans.append(
+                    dict(
+                        shops=list(combo),
+                        count=sum(o is not None for o in picks),
+                        picks=picks,
+                        affinity=sum(o.get("preference", 0) for o in picks if o),
+                        subtotal=subtotal,
+                        fee=fee * (k - 1),
+                        total=subtotal + fee * (k - 1),
+                    )
                 )
-            )
     plans.sort(key=lambda p: (-p["count"], p["total"], len(p["shops"]), p["shops"]))
-    chosen = plans[0]
-    single = [
-        dict(shop=p["shops"][0], count=p["count"], total=p["total"]) for p in plans if len(p["shops"]) == 1
-    ]
+    cheapest = plans[0]
+    # Household choices may improve the fit within the household ceiling over the best complete route,
+    # including travel costs. Within an equal fit always take the cheaper route.
+    chosen = max(
+        (
+            p
+            for p in plans
+            if p["count"] == cheapest["count"] and p["total"] * 100 <= cheapest["total"] * (100 + ceiling)
+        ),
+        key=lambda p: p["affinity"],
+    )
+    single = {}
+    for p in plans:
+        if len(p["shops"]) == 1:
+            shop = p["shops"][0]
+            single.setdefault(shop, dict(shop=shop, count=p["count"], total=p["total"]))
+    single = list(single.values())
     baseline = single[0] if single[0]["count"] == len(items) and items else None
     rows = [
         dict(**item, best=pick, alternatives=options, past=previous)
@@ -417,9 +474,11 @@ def plan(items, offers, limit=2, fee=0, enabled=None):
         rows=rows,
         count=chosen["count"],
         subtotal=chosen["subtotal"],
+        lowest=cheapest["total"],
+        premium=chosen["total"] - cheapest["total"],
         total=chosen["total"],
         fee=chosen["fee"],
-        saved=baseline["total"] - chosen["total"] if baseline else None,
+        saved=max(0, baseline["total"] - chosen["total"]) if baseline else None,
         baseline=baseline,
         singles=single,
         limit=limit,

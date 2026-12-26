@@ -2056,3 +2056,33 @@ pre {
     height: 34px;
   }
 }
+.smart-bar {
+  padding: 9px 16px;
+  color: var(--green);
+  gap: 12px;
+}
+.smart-bar button {
+  min-height: 44px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.smart-bar small,
+.match-note {
+  display: block;
+  margin-top: 5px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.btn.remember {
+  margin-top: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.smart-bar button.grow {
+  display: grid;
+  justify-content: stretch;
+  gap: 2px;
+  text-align: left;
+}

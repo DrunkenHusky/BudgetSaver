@@ -47,3 +47,18 @@ class Login(BaseModel):
     password: str = Field(min_length=1, max_length=256)
     remember: bool = False
     setup_code: str | None = Field(None, max_length=160)
+
+
+class Selection(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    query: str = Field(min_length=1, max_length=120)
+    product_id: int = Field(gt=0)
+
+
+class ForgetSelection(BaseModel):
+    query: str | None = Field(min_length=1, max_length=120)
+
+
+class Resolve(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    query: str | None = Field(default=None, min_length=1, max_length=120)
