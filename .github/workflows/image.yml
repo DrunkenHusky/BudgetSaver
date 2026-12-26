@@ -43,11 +43,14 @@ jobs:
       - name: Check mobile shopping with touch input and isolated test offers
         run: |
           python -m pip install -r qa/requirements.txt
+          python qa/documents_touch.py &
+          documents_pid=$!
           python qa/galaxy_touch.py --cpu 1 --out "$RUNNER_TEMP/touch"
           python qa/delivery_touch.py --out "$RUNNER_TEMP/delivery"
           python qa/test_cart_helper.py
           python qa/smart_touch.py --out "$RUNNER_TEMP/smart"
           python qa/coach_touch.py --out "$RUNNER_TEMP/coach"
+          wait "$documents_pid"
 
   smoke:
     runs-on: ${{ matrix.runner }}

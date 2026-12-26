@@ -12,6 +12,11 @@ class Article(BaseModel):
     unit: Literal["kg", "g", "l", "dl", "cl", "ml", "Stk"] = "Stk"
 
 
+class ShoppingList(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[Article] = Field(min_length=1, max_length=100)
+
+
 class Position(Article):
     price: float = Field(gt=0, le=10000)
     condition: str | None = Field(None, max_length=120)

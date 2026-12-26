@@ -246,6 +246,11 @@ class Touch:
             self.tap("#review [data-do=line]")
             self.fill("#lines section:nth-child(2) [name=name]", "Hausbrot")
             self.fill("#lines section:nth-child(2) [name=price]", "4.30")
+            expect(p.locator("#receiptDifference")).to_contain_text("CHF 0.05 weniger")
+            assert not p.locator("#review").evaluate("form => form.checkValidity()")
+            self.shot("difference")
+            self.tap("#receiptAck")
+            assert p.locator("#review").evaluate("form => form.checkValidity()")
         else:
             expect(p.locator("#review [name=start]")).to_have_value(TODAY.isoformat())
             expect(p.locator("#review [name=end]")).to_have_value((TODAY + timedelta(days=5)).isoformat())
@@ -292,6 +297,24 @@ class Touch:
         result = self.page.request.get(URL + "/api/compare?name=Butter&quantity=250&unit=g").json()
         assert [(o["status"], o["total"]) for o in result["offers"]] == expected, result
 
+    def shopping_list(self):
+        self.nav("docs")
+        self.tap('[data-do="kind:list"]')
+        p = self.page
+        before = p.request.get(URL + "/api/state").json()["counts"].get("own", 0)
+        self.upload(dict(name="liste.txt", mimeType="text/plain", buffer=b"2 x 125 g Butter\n6 Eier"))
+        expect(p.locator("#lines section")).to_have_count(2)
+        expect(p.locator("#review [name=price]")).to_have_count(0)
+        expect(p.locator("#lines section:first-child [name=quantity]")).to_have_value("250")
+        self.check_layout()
+        self.shot("list")
+        self.tap("#review [type=submit]")
+        expect(p.locator('nav [data-do="nav:list"]')).to_have_attribute("aria-current", "page")
+        rows = p.request.get(URL + "/api/state").json()
+        assert rows["prefs"]["active"] == "own" and rows["counts"]["own"] == before + 2
+        assert not rows["imports"] and not p.request.get(URL + "/api/coach").json()["receipts"]
+        self.check_layout()
+
     def run(self, setup, password):
         self.sign_in(setup, password)
         self.edge_cases()
@@ -309,11 +332,12 @@ class Touch:
         self.history("Tiefstpreis CHF 3.25 bei Migros")
         self.remove("Kassenbon")
         self.history("Noch keine Preisdaten")
+        self.shopping_list()
 
 
 def main():
     password = secrets.token_urlsafe(24)
-    with isolated_server() as setup, sync_playwright() as playwright:
+    with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             executable_path=shutil.which("chromium") or shutil.which("google-chrome"), headless=True
         )
@@ -329,7 +353,8 @@ def main():
             )
             client = Touch(context, w, h)
             try:
-                client.run(setup, password)
+                with isolated_server() as setup:
+                    client.run(setup, password)
                 print(f"{w}×{h} DPR 3: OK", flush=True)
             except Exception:
                 if not client.page.locator("#login").count():

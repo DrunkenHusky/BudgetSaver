@@ -67,12 +67,15 @@ _FAMILIES = {
     "staples": {
         "Brot": "Weissbrot Halbweissbrot Ruchbrot Bauernbrot Vollkornbrot Dinkelbrot Tessinerbrot",
         "Haferflocken": "Haferflöckli",
-        "Spaghetti": "",
+        "Spaghetti": "Vollkornspaghetti Dinkelspaghetti",
         "Penne": "",
         "Fusilli": "",
-        "Reis": "Langkornreis",
+        "Reis": "Langkornreis Vollkornreis",
         "Basmatireis": "Basmati",
         "Jasminreis": "",
+        "Sushireis": "",
+        "Risottoreis": "",
+        "Paellareis": "",
         "Mehl": "Weissmehl Weizenmehl",
         "Dinkelmehl": "",
         "Zopfmehl": "",
@@ -81,6 +84,7 @@ _FAMILIES = {
         "Rapsöl": "",
         "Olivenöl": "",
         "Sonnenblumenöl": "",
+        "Kokosmilch": "Kokosnussmilch",
         "Zucker": "Kristallzucker Feinkristallzucker",
     },
     "drinks": {
@@ -105,22 +109,28 @@ _GROUP = {label: key for key, families in _FAMILIES.items() for label in familie
 _CATEGORY_HINTS = {
     "household": r"waschmittel|waschpulver|weichspuler|spulmittel|geschirrspul|reiniger|zahn(pasta|creme)|windeln?|shampoo|duschgel|seife|kosmetik|feuchttucher|haushalt|kehricht|kuchenpapier|papierhandtuch|putzmittel",
     "treats": r"schoko|schoggi|chips|snack|guetzli|keks|gummibar|fruchtgummi|bonbon|riegel|waffel|biscuit|popcorn|glace|pralin|nusse|dessert|gipfeli|kuchen|torte",
-    "drinks": r"saft|wasser|limonade|cola|rivella|limo\b|kaffee|espresso|cappuccino|tee\b|bier\b|wein\b|sirup|smoothie|getrank|haferdrink|hafermilch|mandelmilch|sojamilch",
-    "staples": r"brot|mehl|\breis|teigwaren|pasta|nudeln|musli|flocken|cerealien|tomaten(sauce|mark)|sugo|pesto|suppe|pizza|ravioli|konfitu|salz|essig|bohnen|tofu|toast|zopf",
+    "drinks": r"saft|wasser|limonade|cola|rivella|limo\b|kaffee|espresso|cappuccino|tee\b|bier\b|\bwein\b|rotwein|weisswein|sirup|smoothie|getrank|haferdrink|hafermilch|mandelmilch|sojamilch|fanta|panache|soda",
+    "staples": r"brot|mehl|\breis|teigwaren|pasta|nudeln|musli|flocken|cerealien|tomatenmark|sauce|sugo|pesto|suppe|pizza|ravioli|konfitu|salz|essig|bohnen|tofu|toast|zopf|auflauf|baguette|gratin|kartoffeltaschen|magronen|hornli|spiralen",
     "dairy": r"milch|rahm|butter|kase|eier|jog(h)?urt|quark|emmental|mozzarella|fondue|raclette|gruyere",
-    "meat": r"fleisch|poulet|hahnchen|wurst|fisch|lachs|schinken|speck|rind|schwein|salami|cervelat|thun|forelle|hack|crevetten",
+    "meat": r"fleisch|poulet|hahnchen|wurst|fisch|lachs|schinken|speck|rind|schwein|salami|cervelat|thun|forelle|hack|crevetten|sardell|sardin",
     "produce": r"gemuse|frucht|salat|tomaten|gurken|kartoffel|apfel|bananen|beeren|melone|kiwi|mango|mandarine|ananas|peperoni|spinat|aubergine|pilze|spargel",
 }
 
+_GARDEN = re.compile(r"\b(?:seeds?|saatgut|saatband|setzlinge?|jungpflanzen?|\w*samen)\b")
 _MIXED = re.compile(
     r"\b(?:mix|zubereitung|ersatz|alternative|pulver|nuggets|dippers|cordon|"
     r"bolognese|carbonara|gemusebanane|paniert|mariniert|gewurzt|wurzlake|"
     r"gerauchert|gekocht|gerieben|tomatensauce|konserven|konserve|dosen|kapseln|instant|"
     r"feucht\w*|babynahrung|adult|junior|dreamies|hund|katze|max|huhn|"
     r"pancake|porridge|marzipan|cornichons|sprossen|nectar|zwieback|toast|pita|"
-    r"pastagericht|pasta|pizzen|curry|flips|pops|sedanini|spaghettini|kinder|"
+    r"pastagericht|pizzen|curry|flips|pops|sedanini|spaghettini|kinder|"
     r"gerostet|gegrillt\w*|borettane|balsam|dip|halften|nespresso|"
     r"meringues|platzli|doppelrahm|chuechli|fix|fertig|pao|"
+    r"auflauf|gratin|rosti|topf|speck|kartoffeltaschen|antipasti|baguette|gefullt|"
+    r"sardellen\w*|sardinen|thunfisch\w*|lachsseite|raclettescheiben|schmelzkase\w*|"
+    r"gewurz\w*|cinque p|loops|soda|fanta|panache|brausetabletten|kuverture|cailler|"
+    r"magronen|hornli|nudeln|spiralen|ab \d+ monat\w*|"
+    r"\w*(?:wurst|sauce|marinade|proteinjoghurt)|"
     r"\w*(?:futter|mischung|saft|ketchup|samen|schokolade|riegel|aufstrich|"
     r"keks|geback|teig|zopf|waffeln|fleischkase|paniermehl|kartoffelstock))\b"
 )
@@ -132,17 +142,26 @@ def family(name: str) -> str | None:
     title = prices.norm(name)
     words = set(title.split())
     labels = {_WORDS[w] for w in words if w in _WORDS}
-    if not labels:
+    if not labels or _GARDEN.search(title):
         return None
     if _MIXED.search(title.replace("apfelsaft", "").replace("orangensaft", "")):
         return None
-    if "mit" in words and not ("Lachs" in labels and "mit haut" in title):
+    if "pasta" in words and not labels.intersection({"Penne", "Spaghetti", "Fusilli"}):
+        return None
+    if "mit" in words and not (
+        ("Lachs" in labels and "mit haut" in title)
+        or ("Mineralwasser" in labels and "kohlensaure" in words)
+    ):
         return None
     if "Geschirrspültabs" not in labels and ("fur" in words or "geschirrspul" in title):
         return None
     if "Brot" in labels and words.intersection({"helles", "dunkles"}):
         labels.discard("Mehl")
-    if labels.intersection({"Basmatireis", "Jasminreis"}):
+    if "Reis" in labels:
+        for rice, varieties in _RICE.items():
+            if words.intersection(varieties):
+                labels.add(rice)
+    if labels.intersection(_RICE):
         labels.discard("Reis")
     if "Kaffee" in labels:
         if words.intersection({"gemahlen", "gemahlener", "gemahlenen"}):
@@ -154,9 +173,15 @@ def family(name: str) -> str | None:
     if len(labels) != 1:
         return None
     label = labels.pop()
+    if label == "Knoblauch" and words.intersection({"oliven", "filets", "dip", "butter"}):
+        return None
+    if label == "Broccoli" and "potato" in words:
+        return None
     if label == "Kaffeebohnen" and "gemahlen" in title:
         return None
     if label == "Mehl" and words.intersection({"helles", "dunkles"}):
+        return None
+    if label == "Milch" and words.intersection({"kokos", "kokosnuss", "reis", "hafer", "soja"}):
         return None
     if label == "Zucker" and "ohne" in words:
         return None
@@ -175,7 +200,7 @@ def category(name: str) -> str:
     if label := family(name):
         return _GROUP[label]
     title = prices.norm(name)
-    if re.search(r"\b(?:katzenfutter|hundefutter|tierbedarf|tierfutter)\b", title):
+    if _GARDEN.search(title) or re.search(r"\b(?:katzenfutter|hundefutter|tierbedarf|tierfutter)\b", title):
         return "other"
     for key, pattern in _CATEGORY_HINTS.items():
         if re.search(pattern, title):
@@ -198,12 +223,17 @@ _FEATURES = (
     r"entkoffeiniert|koffeinfrei|decaf",
     r"\buht\b|ultrahocherhitzt",
     r"\bpast\b|pasteurisiert",
-    r"vollkorn",
+    r"hochpasteurisiert",
+    r"vollkorn|integrale",
+    r"\bdemeter\b",
+    r"\bfairtrade\b",
+    r"\bimport\b",
+    r"\bholl\b",
+    r"\b(?:express|kochbeutel)\b",
     r"kaltgepresst",
     r"\bsurchoix",
     r"\brezent",
-    r"\bextra vergine",
-    r"\bmoz[z]?arelline",
+    r"\bextra (?:vergine|virgine|nativ)",
     r"\bfreiland",
     r"\bbodenhaltung",
     r"\bkochbutter",
@@ -211,38 +241,97 @@ _FEATURES = (
     r"\bgeschnetzelt",
     r"\bcherry",
     r"\bparboiled",
-    r"\b(?:light|fettarm|fettreduziert)\b",
-    r"\b(?:buffel|bufala)",
-    r"\b(?:still|ohne kohlensaure)\b",
+    r"\b(?:light|fettarm|fettreduziert|low fett)\b",
+    r"\b(?:buffel|bufala|bufflonne)",
+    r"\b(?:still|ohne kohlensaure|naturelle)\b",
     r"\b(?:sprudel|kohlensaurehaltig)\b",
     r"\b(?:tk\b|tiefgekuhl|tiefgefror|gefror)",
     r"\bohne haut\b",
     r"\bmit haut\b",
     r"\breibkase\b",
     r"\b(?:ziegen|schaf)",
-    r"\b(?:protein|skyr|griechisch)",
-    r"\bdinkel",
+    r"\b(?:protein|skyr)",
+    r"\b(?:griechisch|grecque)",
+    r"\b(?:ur)?dinkel",
     r"\bhalbweissbrot\b",
     r"\bruchbrot\b",
     r"\bweissbrot\b",
     r"\b(?:gewurfelt|wurfel)\b",
     r"\bgeschalt\b",
     r"\bungeschalt\b",
+    r"\b\w*scheiben\b|geschnitten|gschnitten",
 )
+
+
+_RICE = {
+    "Jasminreis": {"jasmin", "jasmine"},
+    "Basmatireis": {"basmati"},
+    "Sushireis": {"sushi"},
+    "Risottoreis": {"risotto", "carnaroli", "vialone", "arborio"},
+    "Paellareis": {"paella", "bomba"},
+}
+
+# A shared ingredient is not enough when a different preparation, portion
+# or cooking property changes what the family can make with it.
+_VARIANTS = {
+    "Reis": (r"\bnatur", r"\brot", r"\bschwarz"),
+    "Kartoffeln": (r"mehlig", r"fest ?kochend", r"vorwiegend", r"raclette", r"patatli|baby"),
+    "Haferflocken": (r"fein|zart", r"grob|kernig|grossblatt"),
+    "Mozzarella": (r"mini|perline|mozzarelline|piccola", r"stange|cucina"),
+    "Gruyère": (r"mittelreif", r"vieux", r"reserve", r"bergkase"),
+    "Joghurt Nature": (r"bifidus|lc1", r"kefir", r"stichfest"),
+    "Pouletbrust": (r"medaillon", r"spiess"),
+    "Lachs": (r"ruckenfilet", r"\bfrisch"),
+    "Linsen": (r"\brot", r"\bgrun", r"\bbraun", r"\bgelb", r"beluga"),
+    "Passata": (r"basilik|basilic", r"arrabbiata|peperoncin", r"rustica"),
+    "Zwiebeln": (r"\brot", r"\bweiss"),
+    "Rüebli": (r"snack|baby|mini", r"pariser"),
+    "Mineralwasser": (r"medium|wenig kohlensaure", r"classique|mit kohlensaure"),
+    "Mehl": (r"knopfli|spatzli", r"semola"),
+    "Broccoli": (r"roschen", r"mini"),
+    "Kaffee gemahlen": (r"espresso", r"lungo", r"mocca|mokka", r"filterkaffee"),
+    "Kaffeebohnen": (r"espresso", r"lungo", r"mocca|mokka"),
+}
 
 
 @lru_cache(maxsize=20000)
 def _features(name):
     title = prices.norm(name)
-    flags = tuple(i for i, pattern in enumerate(_FEATURES) if re.search(pattern, title))
+    label = family(name)
+    flags = tuple(
+        i for i, pattern in enumerate(_FEATURES + _VARIANTS.get(label, ())) if re.search(pattern, title)
+    )
     layers = re.search(r"\b(\d+)\s*lagig", title)
-    return flags, layers[1] if layers else None
+    measure = None
+    if label == "Eier":
+        size = re.search(r"\b(\d{2})\s*g?\s*\+", name, re.IGNORECASE)
+        measure = size[1] if size else None
+    elif label in {"Gruyère", "Gouda", "Emmentaler"}:
+        age = re.search(r"\b(\d+) monate", title)
+        measure = age[1] if age else None
+    elif label in {"Vollmilch", "Milch", "Joghurt Nature", "Milchdrink", "Halbrahm", "Vollrahm"}:
+        fat = re.search(r"(?<![-\d])(\d{1,2}(?:[.,]\d+)?)\s*%", name)
+        measure = float(fat[1].replace(",", ".")) if fat else None
+    return flags, layers[1] if layers else None, measure
 
 
 def comparable(a: str, b: str) -> bool:
     """Name-level gate for swaps, before availability, household and quantity checks."""
     label = family(a)
     return bool(label and label == family(b) and _features(a) == _features(b))
+
+
+@lru_cache(maxsize=20000)
+def _purchase_name(name):
+    # An amount appended by the catalogue does not make a new alternative.
+    return prices.norm(
+        re.sub(
+            r"\b(?:ca\.?\s*)?(?:\d+\s*[x×]\s*)?\d+(?:[.,]\d+)?\s*(?:kg|g|ml|cl|dl|l|stück|stk|rollen)\b(?!\+)",
+            "",
+            name,
+            flags=re.IGNORECASE,
+        )
+    )
 
 
 def _amount(row, label):
@@ -282,7 +371,7 @@ def candidate(receipt: dict, products: list[dict], context: household.Context) -
             product["shop"] != receipt["shop"]
             or product["source"] not in {"web", "flyer"}
             or not product.get("id")
-            or prices.norm(name) == prices.norm(title)
+            or _purchase_name(name) == _purchase_name(title)
             or not comparable(title, name)
             or context.blocked(name)
             or "tiefgekuhlt" in prices.norm(product.get("delivery_note") or "")

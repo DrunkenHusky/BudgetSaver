@@ -18,6 +18,8 @@ import httpx
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
+import receipt_scan
+
 MAX_BYTES = 12 * 1024 * 1024
 MAX_PAGES = 8
 MAX_ITEMS = 100
@@ -44,9 +46,7 @@ class Proposal(BaseModel):
 # Never derive command arguments, paths or network destinations from the upload.
 def _run(args: list[str], data: bytes = b"") -> bytes:
     limits = (
-        ["prlimit", "--as=900000000", "--cpu=12", "--fsize=25165824", "--"]
-        if shutil.which("prlimit")
-        else []
+        ["prlimit", "--as=900000000", "--cpu=12", "--fsize=25165824", "--"] if shutil.which("prlimit") else []
     )
     env = {k: os.environ[k] for k in ("PATH", "LANG", "TESSDATA_PREFIX", "SYSTEMROOT") if k in os.environ}
     try:
@@ -71,9 +71,12 @@ def _run(args: list[str], data: bytes = b"") -> bytes:
 
 
 @lru_cache(maxsize=1)
+def _languages() -> list[str]:
+    return _run(["tesseract", "--list-langs"]).decode().split()
+
+
 def _language() -> str:
-    languages = _run(["tesseract", "--list-langs"]).decode().split()
-    return "deu" if "deu" in languages else "eng"
+    return "deu" if "deu" in _languages() else "eng"
 
 
 def _image(data: bytes) -> Image.Image:
@@ -90,19 +93,46 @@ def _image(data: bytes) -> Image.Image:
         raise ValueError("Bitte PDF, JPEG, PNG, WebP oder eine UTF-8-Textdatei wählen.") from None
 
 
-def _ocr_pass(im: Image.Image, layout="6") -> str:
+def _ocr_pass(im: Image.Image, layout="6", *, language=None) -> str:
     gray = ImageOps.autocontrast(im.convert("L"))
     buf = io.BytesIO()
     gray.save(buf, "PNG")
-    result = _run(["tesseract", "stdin", "stdout", "-l", _language(), "--psm", layout], buf.getvalue())
+    result = _run(
+        ["tesseract", "stdin", "stdout", "-l", language or _language(), "--psm", layout],
+        buf.getvalue(),
+    )
     return result.decode("utf-8", "replace").strip()
 
 
 _UNCLEAR_PRICE = re.compile(r"\b\d{1,4}[.,](?:\d[/OISl|?]|[/OISl|?]\d)(?!\d)")
 
 
+_UNCLEAR_GRAM = re.compile(r"(?<=\d)\s+(?:9|qg?)(?=\s+(?:CHF\s*)?\d+[.,]\d{2}\b)", re.I)
+
+
+def _verify_grams(text: str, im: Image.Image) -> str:
+    # In some fonts Tesseract (deu) reads a lower-case g as a 9.
+    # Require independent corroboration of the entire row, including its price.
+    if not _UNCLEAR_GRAM.search(text) or _language() != "deu" or "eng" not in _languages():
+        return text
+    try:
+        retry = _ocr_pass(im, language="eng")
+    except ValueError:
+        return text
+    observed = {"".join(line.split()) for line in retry.splitlines()}
+    rows = []
+    for line in text.splitlines():
+        fixed = _UNCLEAR_GRAM.sub(" g", line)
+        rows.append(fixed if "".join(fixed.split()) in observed else line)
+    return "\n".join(rows)
+
+
 def _ocr(im: Image.Image) -> str:
-    text = _ocr_pass(im)
+    # Small screenshots often lose decimal points and entire digits at native resolution.
+    # Bound the longest edge, including tall, narrow receipts.
+    if im.width < 600 and max(im.size) <= 800:
+        im = im.resize((im.width * 2, im.height * 2), Image.Resampling.LANCZOS)
+    text = _verify_grams(_ocr_pass(im), im)
     if not _PRICE.search(_DATE.sub("", text)) and not _UNCLEAR_PRICE.search(text):
         # A sideways image can lack camera orientation metadata. Ask Tesseract to
         # detect the page orientation and layout when the first pass found no price.
@@ -138,10 +168,62 @@ def _ocr(im: Image.Image) -> str:
     return "\n".join(lines)
 
 
-def _read(data: bytes, filename: str, vision: bool, warnings: list[str]) -> tuple[str, str, list[str]]:
+def _ocr_quality(text):
+    totals = [m for line in text.splitlines() if (m := _TOTAL.fullmatch(line))]
+    rows = _rules(text[:MAX_TEXT], "receipt").items
+    total = _rappen(totals[0]) if totals else None
+    complete = bool(rows and total and total == sum(round(r.price * 100) for r in rows))
+    # Two cash totals can be printed on either side of a rounding line.
+    consistent = bool(totals and max(map(_rappen, totals)) - min(map(_rappen, totals)) <= 2)
+    return complete, bool(consistent and rows), len(rows) - len(_UNCLEAR_GRAM.findall(text))
+
+
+def _receipt_ocr(im: Image.Image) -> tuple[str, str]:
+    """One bounded retry on an incomplete photo. Keep the better read, never mix prices."""
+    text = _ocr(im)
+    quality = _ocr_quality(text)
+    if quality[0]:
+        return text, ""
+    corrected = receipt_scan.rectify(im)
+    method = "Perspektivkorrektur"
+    if corrected is None and max(im.size) <= 1700 and _BROKEN_WEIGHT.search(text):
+        corrected = im.resize((round(im.width * 1.5), round(im.height * 1.5)), Image.Resampling.LANCZOS)
+        method = "Vergrösserung"
+    alternate = _language() == "deu" and "eng" in _languages()
+    if corrected is None and alternate and quality[2]:
+        scale = 2 if im.width < 600 and max(im.size) <= 800 else 1
+        corrected = (
+            im if scale == 1 else im.resize((im.width * scale, im.height * scale), Image.Resampling.LANCZOS)
+        )
+        method = "zweite Lesung"
+    if corrected is not None:
+        try:
+            retry = _ocr_pass(corrected, language="eng") if alternate else _ocr_pass(corrected)
+        except ValueError:
+            return text, ""
+        if _ocr_quality(retry) > quality:
+            return retry, " + " + method
+    return text, ""
+
+
+def _read(
+    data: bytes, filename: str, vision: bool, warnings: list[str], *, kind="receipt"
+) -> tuple[str, str, list[str]]:
     """Read selectable text first, OCR only scans or pages without recognisable prices."""
     if data.startswith(b"%PDF-"):
-        raw = _run(["pdftotext", "-layout", "-enc", "UTF-8", "-l", str(MAX_PAGES + 1), "-", "-"], data)
+        raw = _run(
+            [
+                "pdftotext",
+                "-layout",
+                "-enc",
+                "UTF-8",
+                "-l",
+                str(MAX_PAGES + 1),
+                "-",
+                "-",
+            ],
+            data,
+        )
         pages = raw.decode("utf-8", "replace").removesuffix("\f").split("\f")
         if len(pages) > MAX_PAGES:
             warnings.append(
@@ -163,24 +245,45 @@ def _read(data: bytes, filename: str, vision: bool, warnings: list[str]) -> tupl
 
     images = []
     for index, page in enumerate(pages):
-        if _PRICE.search(_DATE.sub("", page)) and not vision:
+        readable = bool(page.strip()) if kind == "list" else bool(_PRICE.search(_DATE.sub("", page)))
+        if readable and not vision:
             continue
         if method == "Foto":
             im = _image(data)
         else:
             n = str(index + 1)
             im = _image(
-                _run(["pdftoppm", "-f", n, "-l", n, "-scale-to", "2200", "-singlefile", "-png", "-"], data)
+                _run(
+                    [
+                        "pdftoppm",
+                        "-f",
+                        n,
+                        "-l",
+                        n,
+                        "-scale-to",
+                        "2200",
+                        "-singlefile",
+                        "-png",
+                        "-",
+                    ],
+                    data,
+                )
             )
-        if not _PRICE.search(_DATE.sub("", page)):
+        if not readable:
             try:
-                pages[index] = _ocr(im) or page
+                detail = ""
+                if kind == "receipt" and method == "Foto":
+                    pages[index], detail = _receipt_ocr(im)
+                elif kind == "list":
+                    pages[index] = _ocr_pass(im) or page
+                else:
+                    pages[index] = _ocr(im) or page
                 if _UNCLEAR_PRICE.search(pages[index]):
                     warnings.append(
                         "Ein Betrag ist schlecht lesbar. Bitte die Positionen mit dem Original abgleichen."
                     )
                 if "OCR" not in method:
-                    method += " + OCR"
+                    method += " + OCR" + detail
             except ValueError as exc:
                 if not vision and not page.strip():
                     raise
@@ -225,12 +328,42 @@ def _dates(text: str, flyer: bool):
 
 
 # Decimal prices and Swiss whole-franc notation. Avoid matching weights, dates and percentages.
-_PRICE = re.compile(r"(?<![\d.,-])(\d{1,4})[.,](\d\d|[–—-])(?![\d.,%]|\s*(?:g|kg|dl|cl|l|ml|stk)\b)", re.I)
+_PRICE = re.compile(
+    r"(?<![\d.,-])(\d{1,4})[.,](\d\d|[–—-])(?![\d.,%]|\s*(?:g|kg|dl|cl|l|ml|stk)\b)",
+    re.I,
+)
 _QTY = re.compile(
-    r"(?<![\d.,])(?:(\d{1,3})\s*[x×*]\s*)?(\d{1,5}(?:[.,]\d+)?)\s*(kg|g|ml|cl|dl|l|stk\.?|stück|stuck|pcs)\b",
+    r"(?<![\d.,])(?:(\d{1,3})\s*[x×*]\s*)?(\d{1,5}(?:[.,]\d+)?)\s*(kg|g|ml|cl|dl|l|stk\.?|stück|stuck|pcs|st|pz|rollen)\b",
     re.I,
 )
 _COUNT = re.compile(r"(?<!\w)(\d{1,3})\s*[x×*]\s*", re.I)
+_TOTAL = re.compile(
+    r"^\s*(?:gesamt(?:total|betrag)?|total(?:e|betrag)?|summe|zu bezah(?:len)?|endbetrag)"
+    r"\s*:?\s*(?:CHF|Fr\.?)?\s*:?\s*(\d{1,6})[.,](\d{2}|[–—-])\s*(?:CHF|Fr\.?)?\s*$",
+    re.I,
+)
+_WEIGHED = re.compile(
+    r"^(?P<name>.*?)\s*(?P<qty>[\d@OQ®]{1,4}[.,][\d@OQ®]{1,3})\s*(?P<unit>kg|l)\s*[x×*à]\s*"
+    r"(?P<rate>\d{1,4}[.,][\d@OQ]{2})\s*(?:CHF|Fr\.?)?(?:\s*/\s*(?P=unit))?\s+"
+    r"(?P<cost>\d{1,4}[.,]\d{2})\s*(?:CHF)?\s*[A-D*]?$",
+    re.I,
+)
+_BROKEN_WEIGHT = re.compile(r"kg\s*[x×*à](?!\s*\d+[.,]\d{2}(?:\s*CHF)?(?:/kg)?\s+\d+[.,]\d{2})", re.I)
+
+
+def _rappen(match):
+    return int(match[1]) * 100 + (int(match[2]) if match[2].isdigit() else 0)
+
+
+_TABLE_TITLE = re.compile(
+    r"^(?:Artikel|Produkt|Bezeichnung)\s+(?:Gesamt)?Menge\s+(?:Total|Betrag|Preis)(?: CHF)?$",
+    re.I,
+)
+_TABLE_LINE = re.compile(
+    r"(?P<name>.+?)\s+(?P<amount>\d+(?:[.,]\d+)?)\s*(?P<unit>kg|g|l|ml|dl|cl|Stk\.?|Stück)\s+"
+    r"(?:CHF\s*)?(?P<cost>\d{1,4}[.,]\d\d)\s*(?:CHF)?\s*[A-D*]?$",
+    re.I,
+)
 _CONDITION = re.compile(
     r"\b(ab\s+\d+\s*(?:Stk|Stück|Packungen?)?|(?:nur |mit )?(?:Supercard|Cumulus|Lidl Plus|App|Coupon|Gutschein|Kundenkarte)|\d+\s*für\s*\d+)\b",
     re.I,
@@ -238,7 +371,8 @@ _CONDITION = re.compile(
 _SKIP = re.compile(
     r"\b(total\w*|subtotal|summe|rundung|mwst|tva|iva|twint|maestro|visa|mastercard|"
     r"debit|kreditkarte|rückgeld|retour|bar|bargeld|bezahlt|rabatt|ersparnis|"
-    r"punkte|zwischensumme|saldo|wechselgeld|kartenzahlung|gutschrift|euro|eur|usd)\b|[€$]",
+    r"punkte|zwischensumme|saldo|wechselgeld|kartenzahlung|gutschrift|euro|eur|usd|"
+    r"monnaie rendue|comptant|espèces|contanti|reso|arrotondamento|sconto|riickgeld)\b|[€$]",
     re.I,
 )
 
@@ -249,7 +383,7 @@ def _parse_line(line: str, flyer: bool) -> Item | None:
     if not prices or _SKIP.search(line) or _DATE.search(line):
         return None
     price = prices[-1]
-    chf = int(price[1]) + (int(price[2]) / 100 if price[2].isdigit() else 0)
+    chf = _rappen(price) / 100
     if chf <= 0 or re.search(r"[-–−]\s*$", offer[: price.start()]):
         return None
 
@@ -259,7 +393,7 @@ def _parse_line(line: str, flyer: bool) -> Item | None:
     multiplier = 1
     if not flyer and len(prices) == 2 and not condition and not _COUNT.search(label):
         each = prices[0]
-        cents = int(each[1]) * 100 + (int(each[2]) if each[2].isdigit() else 0)
+        cents = _rappen(each)
         prefix = offer[: each.start()].strip()
         count = re.search(r"^(\d{1,3})\s+|\s+(\d{1,3})$", prefix)
         if count and cents:
@@ -268,7 +402,9 @@ def _parse_line(line: str, flyer: bool) -> Item | None:
                 multiplier = n
                 label = prefix[: count.start()] + " " + prefix[count.end() :] + offer[each.start() :]
     label = _PRICE.sub(" ", label)
-    label = re.sub(r"\b(CHF|Fr|Aktion|neu|nur|je|pro|netto|ab|à)\b\.?|\d+\s*%", " ", label, flags=re.I)
+    label = re.sub(r"\b(CHF|Fr|Aktion|neu|nur|je|pro|netto|ab|à)\b\.?", " ", label, flags=re.I)
+    if flyer:
+        label = re.sub(r"\d+(?:[.,]\d+)?\s*%", " ", label)
     qty = _QTY.search(label)
     amount, unit = 1.0, "Stk"
     if qty:
@@ -295,27 +431,87 @@ def _parse_line(line: str, flyer: bool) -> Item | None:
         quantity=amount,
         unit=unit,
         price=round(chf, 2),
-        promo=bool(flyer or offer != line or re.search(r"\baktion\b|%", line, re.I)),
+        promo=bool(flyer or offer != line or re.search(r"\baktion\b", line, re.I)),
         condition=condition[0] if condition else None,
     )
 
 
-def _rules(text: str, kind: str) -> Proposal:
+def _receipt_row(match, previous, warnings):
+    """A separate quantity column is authoritative, even with sizes in a product title."""
+    fields = match.groupdict()
+    name = fields["name"].strip()
+    unit = fields["unit"].lower()
+    cost = float(fields["cost"].replace(",", "."))
+    if "rate" in fields:
+        if not name:
+            name = previous
+        qty = fields["qty"].replace(",", ".")
+        # Accept a possible zero in weight or unit rate only if the printed line
+        # amount verifies their product. Never infer the paid amount.
+        amount = float(re.sub("[@OQ®]", "0", qty, flags=re.I))
+        rate = float(re.sub("[@OQ]", "0", fields["rate"].replace(",", "."), flags=re.I))
+        if abs(amount * rate - cost) > 0.005001:
+            warnings.append(
+                "Gewicht und Kilopreis passen nicht zum Betrag. Bitte die fehlende Zeile ergänzen."
+            )
+            return None
+        if re.search("[@OQ®]", qty + fields["rate"], re.I):
+            warnings.append(
+                "Eine Gewichtsangabe oder ein Grundpreis enthält unklare Ziffern. Bitte am Original prüfen."
+            )
+    else:
+        amount = float(fields["amount"].replace(",", "."))
+    if not (2 <= len(name) <= 120 and 0 < amount <= 100000 and cost > 0 and re.search(r"[^\W\d_]{2}", name)):
+        return None
+    return Item(
+        name=name,
+        quantity=amount,
+        unit="Stk" if unit.startswith("st") else unit,
+        price=cost,
+        promo=False,
+        condition=None,
+    )
+
+
+def _rules(text: str, kind: str, warnings=None) -> Proposal:
+    if warnings is None:
+        warnings = []
     flyer = kind == "flyer"
     observed, valid_from, valid_to = _dates(text, flyer)
     shop = _SHOP.search(text)
     items = []
     context = []
+    table = False
     for raw in text.splitlines():
         line = " ".join(raw.split())
+        if not flyer:
+            # Tax columns are not part of the name. Cash, change and tax summaries
+            # following a receipt total must never be counted as purchases.
+            if _TOTAL.fullmatch(line) or re.match(
+                r"^(?:total(?:e)?\s+(?:CHF|\d)|zu bezah\w*\s+\d)", line, re.I
+            ):
+                break
+            line = re.sub(r"(?<=\d)\s+\d{1,2}[.,]\d{1,2}\s*%$", "", line)
+        if not flyer and _TABLE_TITLE.fullmatch(line):
+            table = True
+            context.clear()
+            continue
         if not line or len(line) > 250 or _SKIP.search(line) or _DATE.search(line):
             context.clear()
             continue
         if not _PRICE.search(line):
             context = [*context[-1:], line]
             continue
-        item = _parse_line(line, flyer)
-        if not item and context and not re.search(r"\bstatt\b", line, re.I):
+        row = not flyer and ((table and _TABLE_LINE.fullmatch(line)) or _WEIGHED.fullmatch(line))
+        if row:
+            item = _receipt_row(row, context[-1] if context else "", warnings)
+        elif not flyer and _BROKEN_WEIGHT.search(line):
+            warnings.append("Unvollständige Gewichtszeile ausgelassen. Bitte den Zeilenpreis am Bon prüfen.")
+            context.clear()
+            continue
+        else:
+            item = _parse_line(line, flyer)
+        if not item and not row and context and not re.search(r"\bstatt\b", line, re.I):
             # A product label and a weight or amount may precede the price on a scan.
             previous = context[-1]
             if _QTY.fullmatch(previous) and len(context) == 2:
@@ -392,17 +588,23 @@ def _ollama(text: str, images: list[str], kind: str) -> Proposal:
 
 
 def extract(data: bytes, filename: str, kind: str) -> dict:
-    if kind not in {"flyer", "receipt"}:
-        raise ValueError("Bitte Kassenbon oder Prospekt wählen.")
+    if kind not in {"flyer", "receipt", "list"}:
+        raise ValueError("Bitte Kassenbon, Prospekt oder Einkaufszettel wählen.")
     if not 0 < len(data) <= MAX_BYTES:
         raise ValueError("Die Datei ist leer oder grösser als 12 MiB.")
     warnings = []
-    vision = ai_configured() and os.getenv("OLLAMA_VISION", "1") == "1"
-    text, method, images = _read(data, filename, vision, warnings)
+    shopping = kind == "list"
+    vision = not shopping and ai_configured() and os.getenv("OLLAMA_VISION", "1") == "1"
+    text, method, images = _read(data, filename, vision, warnings, kind=kind)
     if len(text) > MAX_TEXT:
         warnings.append("Nur die ersten 40 000 Zeichen wurden berücksichtigt.")
     text = text[:MAX_TEXT].strip()
-    result = _rules(text, kind)
+    if shopping:
+        from shopping_lists import parse
+
+        items = parse(text, MAX_ITEMS, warnings)
+        return dict(text=text, method=method, warnings=warnings, items=items)
+    result = _rules(text, kind, warnings)
     if ai_configured():
         try:
             ai = _ollama(text, images, kind)
@@ -420,7 +622,25 @@ def extract(data: bytes, filename: str, kind: str) -> dict:
         )
     if len(result.items) == MAX_ITEMS:
         warnings.append("Maximal 100 Positionen pro Datei. Bitte den Rest separat einlesen.")
+    summary = {}
     if kind == "receipt":
+        totals = [_rappen(m) for line in text.splitlines() if (m := _TOTAL.fullmatch(line))]
+        if (
+            len(totals) == 2
+            and abs(totals[1] - totals[0]) <= 2
+            and re.search(r"\b(?:rundung|arrotondamento|arrondi)\b", text, re.I)
+        ):
+            totals = totals[:1]
+        if len(set(totals)) > 1:
+            warnings.append("Verschiedene Bonbeträge erkannt. Bitte nur einen Bon pro Datei einlesen.")
+        if not totals and "OCR" in method:
+            warnings.append(
+                "Kein eindeutiges Bon-Total erkannt. Bitte Artikel und Beträge am Original prüfen."
+            )
+        if re.search(r"\d[@OQ][\d@OQ]*\s*(?:KG|G|ML|CL|DL|L)\b", text, re.I):
+            warnings.append("Eine Mengenangabe ist schwer lesbar. Bitte mit dem Original vergleichen.")
+        summary["receipt_total"] = totals[0] if len(set(totals)) == 1 else None
+        summary["items_total"] = sum(round(i.price * 100) for i in result.items)
         result.valid_from = result.valid_to = None
         if not result.observed:
             warnings.append("Kein Kaufdatum erkannt. Bitte das Datum anhand des Bons prüfen.")
@@ -429,4 +649,10 @@ def extract(data: bytes, filename: str, kind: str) -> dict:
         if not result.valid_from or not result.valid_to or result.valid_to < result.valid_from:
             result.valid_from = result.valid_to = None
             warnings.append("Bitte den Aktionszeitraum anhand des Prospekts ergänzen.")
-    return {**result.model_dump(mode="json"), "text": text, "method": method, "warnings": warnings}
+    return {
+        **result.model_dump(mode="json"),
+        "text": text,
+        "method": method,
+        "warnings": list(dict.fromkeys(warnings)),
+        **summary,
+    }
