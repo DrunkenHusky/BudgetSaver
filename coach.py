@@ -7,8 +7,11 @@ from statistics import median
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+import coach_ai
+import coach_market
 import coach_options
 import coach_products as products
+import coach_trends
 import household
 import matching
 import prices
@@ -123,7 +126,7 @@ def _receipt_lines(start, end):
             dict(r)
             for r in db.execute(
                 """SELECT p.id,p.shop,p.name,p.cents,p.observed,p.unit,p.quantity,p.batch,
-                          p.source,p.condition,p.promo,t.cents AS printed,c.category AS manual
+                          p.source,p.condition,p.promo,p.regular,t.cents AS printed,c.category AS manual
                   FROM prices p JOIN imports i ON p.batch=i.id
                   LEFT JOIN receipt_totals t ON t.batch=p.batch
                   LEFT JOIN coach_categories c ON c.shop=p.shop AND c.name=p.name
@@ -224,7 +227,10 @@ def _tips(rows, catalogue, context, start, end):
     if not rows:
         return []
     index = defaultdict(list)
+    manual_index = defaultdict(list)
     for o in catalogue:
+        if o["source"] == "web" and (group := coach_options.group(o["name"])):
+            manual_index[o["shop"], group].append(o)
         if o["source"] != "receipt" and prices.status(o, today()) == "current":
             group = products.family(o["name"])
             if group:
@@ -243,7 +249,9 @@ def _tips(rows, catalogue, context, start, end):
         if seasonal:
             seasonal["comparison"] = _seasonal_price(r, seasonal, catalogue, context)
         prior = _prior(r, history)
-        manual = coach_options.candidate(r, catalogue, context) if not alt else None
+        manual = None
+        if not alt and (group := coach_options.group(r["name"])):
+            manual = coach_options.candidate(r, manual_index[r["shop"], group], context)
         if not alt and not prior and not seasonal and not manual:
             continue
         info = {k: r[k] for k in ("id", "name", "unit", "quantity", "cents", "shop", "observed", "batch")}
@@ -405,6 +413,38 @@ def _trend(months, by_month):
     return result
 
 
+class AIRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    month: str
+    batch: int | None = Field(None, gt=0)
+    offset: int = Field(0, ge=0)
+    confirm: bool = False
+
+
+def selection(month, batch):
+    start, end, _ = _period(month, today())
+    rows = [r for r in _receipt_lines(start, end) if batch is None or r["batch"] == batch]
+    if not rows:
+        raise ValueError("Für diese Auswahl ist kein Bon verfügbar.")
+    return rows
+
+
+def market_report(month, batch=None, *, historical=False):
+    rows = selection(month, batch)
+    context = household.Context()
+    if historical:
+        return coach_market.historical(rows, context)
+    return coach_market.compare(rows, storage.records(), today(), context)
+
+
+def suggestions(body):
+    if not body.confirm:
+        raise ValueError("Bitte die Übermittlung der Produktbegriffe bestätigen.")
+    return coach_ai.suggest(
+        selection(body.month, body.batch), storage.records(), household.Context(), offset=body.offset
+    )
+
+
 def report(month=None, batch=None):
     day = today()
     current = day.strftime("%Y-%m")
@@ -419,7 +459,8 @@ def report(month=None, batch=None):
         first = (first - timedelta(days=1)).replace(day=1)
         months.insert(0, first.strftime("%Y-%m"))
     by_month = defaultdict(list)
-    for row in _receipt_lines(first, end):
+    history = _receipt_lines(first, end)
+    for row in history:
         by_month[row["observed"][:7]].append(row)
     rows = by_month[selected]
     summaries = _summaries(rows)
@@ -482,6 +523,8 @@ def report(month=None, batch=None):
         weekly=round(goals.total / 4.3) if goals.total else None,
         categories=categories,
         stores=dict(stores.most_common()),
+        market=coach_market.compare(rows, catalogue, day, context),
+        family=coach_trends.analyse(rows, history, catalogue, day, context),
         repeats=_repeat_choices(rows),
         tips=tips,
         next=_next(catalogue, context),

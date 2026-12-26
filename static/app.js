@@ -815,9 +815,9 @@ function documentsPage() {
   })
 }
 function importLine(o = {}) {
-  return `<section class="import-line" data-promo="${o.promo ? 'yes' : 'no'}">
+  return `<section class="import-line" data-regular="${e(o.regular)}" data-original="${e(o.price)}" data-promo="${o.promo ? 'yes' : 'no'}">
  <div style="grid-template-columns:1fr auto">${field('name', 'Artikel', o.name, 'text', 'required maxlength="120"')}${sq('drop', 'trash', 'Zeile entfernen', 'ghost danger')}</div>
- ${o.promo && kind === 'receipt' ? '<small>Rabatt berücksichtigt</small>' : ''}
+ ${o.promo && kind === 'receipt' ? `<small>Rabatt berücksichtigt${o.regular ? ' · vorher ' + money(Math.round(o.regular * 100)) : ''}</small>` : ''}
  ${o.catalogue_label ? '<small>Packung aus dem ALDI-Katalog · bitte prüfen</small>' : ''}
  <div>${quantity(o.quantity)}<label>Einheit${unit(o.unit)}</label>${kind === 'list' ? '' : field('price', 'Total CHF', o.price, 'number', 'required min="0.01" step="0.01" max="10000" inputmode="decimal"')}</div>
  ${kind === 'flyer' ? field('condition', 'Bedingung, z. B. Kundenkarte', o.condition, 'text', 'maxlength="120"') : ''}</section>`
@@ -870,7 +870,11 @@ function review(data = {}) {
     const f = ev.target.elements
     const items = $$('.import-line').map((line) => {
       const values = Object.fromEntries([...line.querySelectorAll('input,select')].map((el) => [el.name, el.value]))
-      if (line.dataset.promo === 'yes') values.promo = true
+      if (line.dataset.promo === 'yes') {
+        values.promo = true
+        if (line.dataset.regular && Number(line.dataset.original) === Number(values.price))
+          values.regular = Number(line.dataset.regular)
+      }
       return values
     })
     if (!items.length) return toast('Bitte mindestens eine Zeile eintragen.')

@@ -17,6 +17,26 @@ def extract_with_catalogue(data, filename, kind):
     return proposal
 
 
+def _agrees(title, product):
+    words = prices.norm(title).split()
+    reference = prices.norm(product).split()
+    # The retailer's frozen line can replace the TK qualifier only when the
+    # exact SKU and price independently matched. Keep special requirements.
+    if words[:1] == ["tk"] and reference[:2] == ["all", "seasons"]:
+        words = words[1:]
+    if not any(len(w) >= 5 and w.isalpha() for w in words):
+        return False
+    # Hyphenation (e.g. a compound split into two words) and abbreviated
+    # participles are common. Do not discard other tokens like Bio or Zero.
+    combined = set(reference) | {a + b for a, b in zip(reference, reference[1:], strict=False)}
+    return all(
+        w in combined
+        or (w == "ger" and "gerieben" in reference)
+        or (len(w) >= 6 and any(v == w + "g" for v in reference))
+        for w in words
+    )
+
+
 def enrich(proposal, refs, offers):
     """Only a unique exact retailer code, pack cost and matching description can supply a size."""
     index = defaultdict(dict)
@@ -50,7 +70,7 @@ def enrich(proposal, refs, offers):
         # 'Bio' on its own as sufficient evidence to replace a title.
         words = set(prices.norm(item["name"]).split())
         catalogued = set(prices.norm(product["name"]).split())
-        if not words <= catalogued or not any(len(w) >= 5 and w.isalpha() for w in words):
+        if not _agrees(item["name"], product["name"]):
             continue
         quantity = round(product["quantity"] * ref[1], 6)
         if not 0 < quantity <= 100000 or len(product["name"]) > 120:
@@ -67,7 +87,12 @@ def enrich(proposal, refs, offers):
                 continue
             if words == catalogued:
                 continue
-        item["name"] = product["name"]
+        if prices.norm(item["name"]).startswith("tk "):
+            # Preserve the explicit receipt qualifier for seasonal checks.
+            if item["unit"] != "Stk":
+                continue
+        else:
+            item["name"] = product["name"]
         item["unit"] = product["unit"]
         item["quantity"] = quantity
         filled.append(i)

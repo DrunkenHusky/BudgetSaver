@@ -51,6 +51,7 @@ jobs:
           python qa/smart_touch.py --out "$RUNNER_TEMP/smart"
           python qa/coach_touch.py --out "$RUNNER_TEMP/coach"
           python qa/coach_analytics_touch.py --width 412 --out "$RUNNER_TEMP/coach-analytics"
+          python qa/coach_market_touch.py --width 360 --out "$RUNNER_TEMP/coach-market"
           wait "$documents_pid"
 
   smoke:

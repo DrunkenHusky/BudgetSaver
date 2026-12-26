@@ -280,6 +280,22 @@ def analyse(month: str | None = None, batch: int | None = Query(None, gt=0)):
         raise HTTPException(400, str(err)) from None
 
 
+@app.get("/api/coach/archive")
+def archive_prices(month: str, batch: int = Query(..., gt=0)):
+    try:
+        return coach.market_report(month, batch, historical=True)
+    except ValueError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+@app.post("/api/coach/suggestions")
+def ai_alternatives(body: coach.AIRequest):
+    try:
+        return coach.suggestions(body)
+    except (ValueError, ai_provider.ProviderError) as err:
+        raise HTTPException(400, str(err)) from None
+
+
 @app.get("/api/coach/lines")
 def category_lines(month: str, category: str, batch: int | None = Query(None, gt=0)):
     try:

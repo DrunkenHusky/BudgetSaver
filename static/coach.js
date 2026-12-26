@@ -86,7 +86,7 @@ const coachView = (() => {
           ${data.duplicates.map((r) => note(label(r.shop) + ' · ' + date(r.day) + ' · ' + e(r.count) + ' identische Bons. Bitte unter Belege prüfen. Alle sind eingerechnet.')).join('')}
           <button class="btn full" id="coachGoals">${ic('sliders-horizontal')}${r.goal ? 'Budget anpassen' : 'Budgetziele setzen'}</button>`
       }
-      ${data.receipts || data.rules.length ? `<div class="coach-jump">${data.receipts ? '<button data-jump="coachAmounts">Ausgaben</button><button data-jump="coachTrend">Verlauf</button><button data-jump="coachTips">Spartipps</button>' : ''}${data.rules.length ? '<button data-jump="coachRules">Regeln</button>' : ''}</div>` : ''}
+      ${data.receipts || data.rules.length ? `<div class="coach-jump">${data.receipts ? '<button data-jump="coachAmounts">Ausgaben</button><button data-jump="coachTrend">Verlauf</button><button data-jump="coachMarket">Läden</button><button data-jump="coachTips">Spartipps</button><button data-jump="coachFamily">Familie</button><button data-jump="coachFunctional">KI</button>' : ''}${data.rules.length ? '<button data-jump="coachRules">Regeln</button>' : ''}</div>` : ''}
     </section>`
   }
   function expenses() {
@@ -166,7 +166,7 @@ const coachView = (() => {
   }
   function potential() {
     const ranked = data.categories.filter((r) => r.potential > 0).sort((a, b) => b.potential - a.potential)
-    if (!ranked.length && data.categories.some((r) => r.optional > 0)) return ''
+    if (!ranked.length && (data.categories.some((r) => r.optional > 0) || Object.keys(data.market.switches).length)) return ''
     if (!ranked.length) return `<section class="card pad stack" id="coachPotential"><h2>Preisvergleich im selben Laden</h2>
       <p class="small">Für deine Artikel ist im erfassten Sortiment kein günstigerer, ausreichend vergleichbarer Ersatz belegt. Bei fehlenden Mengen oder abweichender Qualität bleibt der Preisvergleich offen.</p></section>`
     const total = ranked.reduce((sum, r) => sum + r.potential, 0)
@@ -190,19 +190,6 @@ const coachView = (() => {
         <span>${e(best.receipt.name)} → ${e(best.alternative.name)}</span></span>${ic('arrow-down')}</button>`
           : ''
       }
-    </section>`
-  }
-  function optionalSavings() {
-    const ranked = data.categories.filter((r) => r.optional > 0).sort((a,b) => b.optional - a.optional)
-    if (!ranked.length) return ''
-    const sum = ranked.reduce((n,r) => n + r.optional, 0)
-    return `<section class="card pad stack" id="coachOptions">
-      <div class="spread wrap"><h2>Andere Varianten prüfen</h2><strong>bis ${money(sum)}</strong></div>
-      <p class="small">So viel weniger kosten die vorgeschlagenen Packungen zusammen, falls die andere Sorte, Marke oder Grösse für euch passt. Pro Produkt und Menge zählt der letzte Kauf.</p>
-      <div>${ranked.map((r,i) => `<button class="coach-rank" data-tip-category="${e(r.id)}">
-      <span class="coach-place">${i+1}</span><span class="grow">${e(r.label)}</span>
-      <b class="money">${money(r.optional)}</b>${ic('chevron-right')}</button>`).join('')}</div>
-      <small>Tippe auf eine Kategorie für Details. Diese Vorschläge ändern deine Liste nicht.</small>
     </section>`
   }
   function repeats() {
@@ -444,13 +431,14 @@ const coachView = (() => {
         ${overview()}
         ${data.receipts ? expenses() : ''}
         ${trend()}
+        ${data.receipts ? coachMarket.family(data) : ''}
         ${rules()}
         ${btn('nav:docs', 'receipt-text', 'Kassenbon erfassen', 'soft full')}
       </div>
       <div class="stack">
         ${
           data.receipts
-            ? potential() + optionalSavings() + tips() + repeats()
+            ? coachMarket.market(data) + potential() + tips() + coachMarket.functional() + repeats()
             : empty(
                 'Noch kein Bon für diesen Monat',
                 'Bestätige beim Import Produkt, Menge und bezahlten Gesamtpreis. Dann kann der Coach konkrete Alternativen berechnen.',
@@ -462,6 +450,7 @@ const coachView = (() => {
         <p>${link('https://www.konsumentenschutz.ch/online-ratgeber/so-muessen-preise-im-laden-und-online-angegeben-werden/', 'Grundpreise')} · ${link('https://www.savefood.ch/de/das-kannst-du-tun/einkaufsplanung.html', 'Einkaufsplanung')} · ${link('https://budgetberatung.ch/budget-umsetzen', 'Budget pro Woche')} · ${link('https://www.schweizerbauern.ch/saisonkalender/', 'Schweizer Saisonkalender')}</p>
         </details>
       </div></div></div>`
+    coachMarket.bind(data)
     const choose = (value, selected = null) => {
       setMonth(value, selected)
       render().catch((err) => toast(err.message))

@@ -17,7 +17,7 @@ PASTA = "Premium Spaghetti"
 DEAL = "Prix Garantie Spaghetti"
 
 
-def seed(page, today):
+def seed(page, today, *, mismatch=True):
     """Create two receipts per month and an unconditional one-day promotion."""
     prior = today.replace(day=1) - timedelta(days=1)
     milk = {"name": coach_touch.MILK, "quantity": 2, "unit": "l", "price": 6}
@@ -31,7 +31,7 @@ def seed(page, today):
     upload(prior, [{**milk, "price": 4}], shop="aldi")
     upload(today, [milk], receipt_total=600)
     # A missing CHF 1.00 must stay visible as a discrepancy rather than enter spending.
-    batch = upload(today, [milk, pasta], receipt_total=1100)
+    batch = upload(today, [milk, pasta], receipt_total=1100 if mismatch else 1000)
     upload(
         today,
         [{"name": DEAL, "quantity": 500, "unit": "g", "price": 1}],

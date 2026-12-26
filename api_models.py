@@ -21,6 +21,7 @@ class Position(Article):
     price: float = Field(gt=0, le=10000)
     condition: str | None = Field(None, max_length=120)
     promo: bool = False
+    regular: float | None = Field(None, gt=0, le=10000, allow_inf_nan=False)
 
 
 class Import(BaseModel):

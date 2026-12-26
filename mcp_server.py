@@ -159,11 +159,39 @@ def shopping_coach(month: str | None = None, batch: int | None = None) -> dict[s
     Beträge in Rappen. trend zeigt sechs Monate, receipts=0 bedeutet fehlende Belege. Bei incomplete
     weichen bestätigte Zeilen vom Bonbetrag ab. potential zählt heutige Alternativen im gleichen Laden
     einmal je Produkt und Bedarfsmenge. optional zeigt abweichende Varianten nur zur Prüfung.
+    market.strict zeigt vergleichbare Artikel bei sechs Händlern, flexible enthält Sortenwechsel zur
+    manuellen Prüfung. Teilbeträge nur gegen die passenden Bonzeilen prüfen. Details über receipt_comparison.
+    family zeigt belegte Aktionen, Vorrat und Unterschiede zur eigenen Kaufhistorie.
     repeats sind Mengenbeispiele. Nicht addieren. Keine garantierte Monatsersparnis oder automatische Änderung."""
     data = coach.report(month, batch)
+    market = data["market"]
+    items = market.pop("items")
+    market["examples"] = [i["name"] for i in items if i["good"]][:8]
     data["tip_count"] = len(data["tips"])
     data["tips"] = data["tips"][:20]
     return concise(data)
+
+
+@server.tool()
+def receipt_comparison(
+    month: str, batch: int | None = None, historical: bool = False, offset: int = 0
+) -> dict[str, Any]:
+    """Vergleiche den Bon (batch aus shopping_coach) oder Monat JJJJ-MM bei allen sechs Händlern.
+    historical nur für einen Bon und am Kauftag bekannte Preise. Sonst aktuelle Preise. In Rappen.
+    Zehn Artikelgruppen ab offset. quotes sind vergleichbar, variants nur manuell prüfbar, private
+    ist die günstigste passende Eigenmarkenoption mit Preisvorteil. Diese Alternativen überschneiden sich.
+    Nur total für vollständige Körbe, subtotal nur mit paid desselben Ladens oder common vergleichen.
+    good bezieht sich auf die verfügbaren Vergleichspreise, keine Garantie eines Marktbestpreises."""
+    if offset < 0:
+        raise ValueError("Offset muss mindestens null sein.")
+    result = coach.market_report(month, batch, historical=historical)
+    rows = result["items"]
+    result["items"] = rows[offset : offset + 10]
+    result["groups"] = len(rows)
+    result["amounts"] = "Rappen"
+    if len(rows) > offset + 10:
+        result["next_offset"] = offset + 10
+    return concise(result)
 
 
 @server.tool()
