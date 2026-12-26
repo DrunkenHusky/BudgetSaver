@@ -1,6 +1,6 @@
 # Wo lässt sich beim nächsten Einkauf sparen?
 
-Der Coach vergleicht bestätigte Kassenbons eines Kalendermonats mit heutigen Angeboten, früheren Preisen und eigenen Zielen. Der Monat des letzten Imports lässt sich im Auswahldialog wechseln. Alle Vergleiche laufen im BudgetSaver-Container. Die Berichte lösen keine Modellanfragen, Bestellungen oder Änderungen in Orbit aus.
+Der Coach vergleicht bestätigte Kassenbons eines Kalendermonats mit heutigen Angeboten, früheren Preisen und eigenen Zielen. Der Monat des letzten Imports lässt sich im Auswahldialog wechseln. Die Preisberechnungen laufen im BudgetSaver-Container. Das Öffnen der Berichte löst keine Modellanfragen, Bestellungen oder Änderungen in Orbit aus.
 
 ## Einen Einkauf prüfen und Monate vergleichen
 
@@ -32,7 +32,27 @@ Angebote sind Momentaufnahmen aus den verfügbaren Sortimenten. Coop-Onlinepreis
 
 Die Rangliste für passende Alternativen summiert die Differenzen pro Kategorie. Sie zeigt, wie viel der nächste Kauf der verglichenen Mengen beim gleichen Händler heute weniger kosten könnte. Ein Tipp zählt einmal für den letzten Einkauf desselben Produkts in derselben Menge. Oben in der Rangliste kann daher eine andere Kategorie stehen als bei den Ausgaben. Antippen öffnet die passenden Tipps.
 
-**Andere Varianten prüfen** trennt mögliche Marken-, Sorten- und Grössenwechsel ab. Bisher berücksichtigt der Coach hier Cornichons, Salami und alkoholfreies Bier. Diese Optionen sind keine automatischen Sparregeln. Vergleiche insbesondere Abtropfgewicht, Zutaten und die zusätzliche Menge. Im Abschnitt **Wie viel brauchst du wirklich?** lässt sich für mehrfach gekaufte Positionen jeweils eine weniger durchrechnen. Das ist nur sinnvoll, wenn der Vorrat reicht. Die Beispiele können sich überschneiden und dürfen nicht zusammengezählt werden.
+## Sechs Läden im Vergleich
+
+Öffne **Coach → Läden** und tippe auf einen Händler, um die jeweiligen Artikel, Grundpreise und Quellen zu sehen. Die Rechnung deckt den Bedarf mit ganzen Packungen. Identische Zeilen mit derselben Einheit werden pro Bon zusammengezählt. Verschiedene Einkaufstage und verschiedene Bons bleiben getrennt. Bei einem einzelnen Bon gibt es zwei Preisstände.
+
+- Standardmässig gelten die aktuell gültigen Katalog- und Prospektpreise. Für Coop und Migros nutzt der Abruf freie Plätze nach den offenen Listeneinträgen für wechselnde Standardprodukte. Bontexte werden dafür nie an Händler geschickt. Die Kataloge sind unvollständig.
+- **Preise vom Einkaufstag** zeigt nur Angebote, die an diesem Tag erfasst wurden oder bereits vorher mit passender Gültigkeit vorlagen. Spätere Daten ergänzen fehlende Preise nicht rückwirkend. Der Schalter bezieht sich allein auf diesen Abschnitt.
+
+Vergleiche jeden **Teilbetrag** mit dem Betrag für dieselben Bonzeilen. Ein fehlender Preis bleibt offen. Bei einem gemeinsamen Teilkorb aller sechs Läden erscheinen dessen Preise separat. Eine Rangfolge setzt mindestens zwei vollständige Körbe und widerspruchsfreie Bonsummen voraus. Grundlage sind Warenpreise ohne Fahrt, Lieferung oder Zeitaufwand.
+
+- **Hier hast du gut eingekauft** zeigt Positionen, bei denen sowohl der bezahlte Betrag als auch der Grundpreis mindestens so gut wie die Vergleichsangebote aus mindestens zwei Läden sind. Bereits verrechnete, erkannte Einzelrabatte sind im Bonpreis enthalten.
+- **Günstigere Eigenmarken** zeigt pro Artikel die günstigste andere erkannte Handelsmarke mit Preisvorteil. Die Zuordnung erfordert einen passenden Namen und Händler. Eine fehlende Kennzeichnung bedeutet keine Aussage über den Hersteller.
+- **Auch andere Varianten einrechnen** erlaubt bei der Korbrechnung zusätzlich abweichende Produkte aus 67 Gruppen. Der Coach prüft Menge und erkennbare Merkmale. Bis zur doppelten Einkaufsmenge ist bei Varianten möglich, im engeren Vergleich höchstens 50 % Mehrmenge. Prüfe insbesondere Abtropfgewicht, Zutaten, Qualität und Verwendungszweck.
+- **Sortenwechsel im selben Laden** ersetzt pro Artikelgruppe nur einen günstigeren Kandidaten beim jeweiligen Bonhändler. Die übrigen Preise bleiben unverändert. Das Beispiel ist keine vollständige heutige Neuberechnung. Diese Wechsel sind keine automatischen Sparregeln. Preise aus den verschiedenen Szenarien können dieselbe Position betreffen und dürfen nicht addiert werden.
+
+`receipt_comparison(month="JJJJ-MM", batch=123, historical=True, offset=0)` liefert in der Chat-App zehn Detailgruppen ab `offset`. Die ID stammt aus `shopping_coach`. Ohne `batch` wird der ganze Monat mit aktuellen Preisen verglichen. Die Felder `strict` und `flexible` trennen die beiden Rechnungen. Pro Laden gehört `subtotal` zu `paid`. Nur bei vollständiger Abdeckung gibt es `total`. `switches` berücksichtigt die Mengen aller ausgewählten Bons, die Einzelhinweise in `categories.optional` nur den letzten Kauf je Produkttitel und Menge.
+
+## Kaufgewohnheiten und weitere Alternativen
+
+Unter **Familie** zeigt der Coach [wiederkehrende Aktionen, Zielpreise, Vorrat und Kaufgewohnheiten](CoachVerlauf.md). Unter **KI** kannst du den [Vergleich anderer Produktarten](CoachKI.md) mit dem [konfigurierten Dienst](KI-Anbieter.md) einzeln anfordern. Diese Funktion sendet allgemeine Produktbegriffe. Beim separaten KI-Import von Dokumenten gelten die Übertragungshinweise des Imports.
+
+Im Abschnitt **Wie viel brauchst du wirklich?** lässt sich für mehrfach gekaufte Positionen jeweils eine weniger durchrechnen. Das ist nur sinnvoll, wenn der Vorrat reicht. Die Beispiele können sich überschneiden und dürfen nicht zusammengezählt werden.
 
 ## Sparregeln
 

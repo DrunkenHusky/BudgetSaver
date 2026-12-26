@@ -72,6 +72,7 @@ def init():
             INSERT INTO web_products VALUES(NEW.shop, NEW.name, NEW.quantity, NEW.unit,
                                             NEW.url, ifnull(NEW.condition,'')) ON CONFLICT DO NOTHING;
         END;
+        CREATE INDEX IF NOT EXISTS price_validity ON prices(valid_to) WHERE valid_to IS NOT NULL;
         CREATE INDEX IF NOT EXISTS receipt_dates ON prices(observed, id) WHERE source='receipt';
         CREATE TABLE IF NOT EXISTS receipt_totals (
             batch INTEGER PRIMARY KEY, cents INTEGER NOT NULL CHECK(cents > 0));

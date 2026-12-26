@@ -617,6 +617,7 @@ def _rules(text: str, kind: str, warnings=None, audit=None) -> Proposal:
     count_items = discounts = discount_cents = 0
     last = each = None
     codes = []
+    regular = {}
     for raw in text.splitlines():
         line = " ".join(raw.split())
         if not line:
@@ -641,6 +642,7 @@ def _rules(text: str, kind: str, warnings=None, audit=None) -> Proposal:
                     and 0 < cents < round(previous.price * 100)
                     and abs(previous.price * pct - cents) <= 1.000001
                 ):
+                    regular[len(items) - 1] = previous.price
                     previous.price = (round(previous.price * 100) - cents) / 100
                     previous.promo = True
                     discounts += 1
@@ -730,6 +732,7 @@ def _rules(text: str, kind: str, warnings=None, audit=None) -> Proposal:
         printed = re.search(r"^\s*(\d{1,4})\s+Artikel\s*$", text, re.I | re.M)
         audit.update(
             refs=codes,
+            regular=regular,
             discount_count=discounts,
             discount_cents=discount_cents,
             counted=count_items,
@@ -853,6 +856,7 @@ def extract(data: bytes, filename: str, kind: str) -> dict:
     if len(result.items) == MAX_ITEMS:
         warnings.append("Maximal 100 Positionen pro Datei. Bitte den Rest separat einlesen.")
     summary = {}
+    regular = audit.pop("regular", {})
     if kind == "receipt":
         if (
             len(totals) == 2
@@ -888,8 +892,12 @@ def extract(data: bytes, filename: str, kind: str) -> dict:
         if not result.valid_from or not result.valid_to or result.valid_to < result.valid_from:
             result.valid_from = result.valid_to = None
             warnings.append("Bitte den Aktionszeitraum anhand des Prospekts ergänzen.")
+    proposal = result.model_dump(mode="json")
+    if kind == "receipt":
+        for i, amount in regular.items():
+            proposal["items"][i]["regular"] = amount
     return {
-        **result.model_dump(mode="json"),
+        **proposal,
         "text": text,
         "method": method,
         "warnings": list(dict.fromkeys(warnings)),

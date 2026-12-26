@@ -39,9 +39,74 @@ def due(manual=False):
     return [
         s
         for s in SHOPS
-        if s not in running
-        and (s not in attempts or now() - datetime.fromisoformat(attempts[s]) >= interval)
+        if s not in running and (s not in attempts or now() - datetime.fromisoformat(attempts[s]) >= interval)
     ]
+
+
+# Fill unused public search slots independently of the household's receipts.
+# Rotate staple categories to build history even with an empty shopping list.
+_STAPLES = (
+    "Milch",
+    "Toilettenpapier",
+    "Teigwaren",
+    "Reis",
+    "Eier",
+    "Brot",
+    "Mineralwasser",
+    "Tomaten",
+    "Zucker",
+    "Fisch",
+    "Joghurt",
+    "Gurken",
+    "Käse",
+    "Äpfel",
+    "Butter",
+    "Karotten",
+    "Alufolie",
+    "Kaffee",
+    "Tiefkühlgemüse",
+    "Salami",
+    "Cornichons",
+    "Himbeeren",
+    "Bier alkoholfrei",
+    "Olivenöl",
+    "Peperoni",
+    "Poulet",
+    "Waschmittel",
+    "Haferflocken",
+    "Rindshackfleisch",
+    "Mehl",
+    "Lachs",
+    "Schinken",
+    "Spültabs",
+    "Spinat",
+    "Apfelsaft",
+    "Zwiebeln",
+    "Avocado",
+    "Rahm",
+    "Quark",
+    "Kartoffeln",
+    "Orangensaft",
+    "Bananen",
+    "Windeln",
+    "Mozzarella",
+    "Passata",
+    "Schokolade",
+    "Ketchup",
+    "Pommes",
+)
+
+
+def public_terms(terms, stamp):
+    from sources.supermarkets import MAX_TERMS
+
+    names = list(dict.fromkeys(terms))
+    if len(names) >= MAX_TERMS:
+        return names
+    # Choose a stride coprime to the number of staples, including at 24h intervals.
+    offset = (stamp.date().toordinal() * 17 + (stamp.hour // 12) * 24) % len(_STAPLES)
+    rotation = _STAPLES[offset:] + _STAPLES[:offset]
+    return list(dict.fromkeys([*names, *rotation]))[:MAX_TERMS]
 
 
 def refresh(shops=None, manual=False):
@@ -51,6 +116,7 @@ def refresh(shops=None, manual=False):
     if not shops:
         return {}
     terms = semantic.expand([r["name"] for r in storage.items() if not r["done"]])
+    terms = public_terms(terms, now())
     with ThreadPoolExecutor(max_workers=6) as pool:
         jobs = {pool.submit(fetch_one, s, terms): s for s in shops}
         return {jobs[f]: f.result() for f in as_completed(jobs)}

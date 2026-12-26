@@ -230,6 +230,9 @@
 #coachRules,
 #coachTrend,
 #coachPotential,
+#coachMarket,
+#coachFamily,
+#coachFunctional,
 #coachAmounts,
 #coachLines,
 #coachTips {
@@ -405,8 +408,7 @@
   .coach-total {
     order: -6;
   }
-  #coachPotential,
-  #coachOptions {
+  #coachPotential {
     order: -5;
   }
   #coachTips {
@@ -433,7 +435,168 @@
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.coach-repeat > input { width: 21px; height: 21px; flex-shrink: 0; accent-color: var(--green); }
-.coach-repeat > b { white-space: nowrap; }
-.coach-repeat small { display: block; }
-#coachScenario { color: var(--green); font-size: 1.18rem; }
+.coach-repeat > input {
+  width: 21px;
+  height: 21px;
+  flex-shrink: 0;
+  accent-color: var(--green);
+}
+.coach-repeat > b {
+  white-space: nowrap;
+}
+.coach-repeat small {
+  display: block;
+}
+#coachScenario {
+  color: var(--green);
+  font-size: 1.18rem;
+}
+
+/* Receipt comparison and household history */
+.cm-check,
+.cm-action,
+.cm-store {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+.cm-check input {
+  width: 21px;
+  height: 21px;
+  flex-shrink: 0;
+  accent-color: var(--green);
+}
+.cm-store,
+.cm-action {
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+.cm-store:hover,
+.cm-action:hover {
+  background: #f4faf5;
+}
+.cm-action b:first-child {
+  flex: 1;
+}
+.cm-action b:nth-child(2),
+.cm-winner b {
+  color: var(--green);
+}
+.cm-store .logo {
+  width: 30px;
+  height: 30px;
+}
+.cm-price {
+  text-align: right;
+  flex: 0 0 37%;
+  max-width: 42%;
+}
+.cm-store progress {
+  display: block;
+  margin-top: 5px;
+  max-width: 100%;
+  width: 116px;
+  height: 5px;
+  accent-color: var(--green);
+}
+.cm-store .grow {
+  min-width: 0;
+}
+.cm-store svg,
+.cm-action svg {
+  color: var(--green);
+  width: 16px;
+  flex: none;
+}
+.cm-review,
+.cm-offer {
+  background: #e7f6ed;
+  border-radius: 14px;
+  padding: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.cm-review > strong {
+  font-size: 18px;
+  color: var(--green);
+}
+.cm-review p,
+.cm-line p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.cm-line {
+  padding: 15px 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.cm-line small {
+  display: block;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.cm-offer .cm-caution {
+  color: #764508;
+}
+.cm-rows summary {
+  min-height: 46px;
+  padding: 13px 0;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cm-rows a {
+  color: var(--green);
+  font-weight: 700;
+}
+.cm-rows a svg {
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+}
+#coachMarket .btn,
+#coachFunctional .btn {
+  height: auto;
+  min-height: 46px;
+  white-space: normal;
+  padding: 11px;
+}
+#coachAI[hidden] {
+  display: none;
+}
+#coachAIResults:empty,
+#coachAIStatus:empty {
+  display: none;
+}
+@media (max-width: 815px) {
+  .coach-total {
+    order: -9;
+  }
+  #coachMarket {
+    order: -8;
+  }
+  #coachFamily {
+    order: -2;
+  }
+  #coachFunctional {
+    order: -1;
+  }
+  .cm-store {
+    font-size: 14px;
+    gap: 7px;
+  }
+  .coach-jump {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

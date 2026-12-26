@@ -73,7 +73,9 @@ sudo docker compose ps
 1. Unter **Belege** einen Kassenbon hochladen. Korrigiere die erkannten Zeilen vor dem Speichern. Für zwei Packungen Milch zu je CHF 1.50 erfasst du zusammen 2 l und CHF 3.00, sofern jede Packung einen Liter enthält.
 2. Unter **Coach** einen Monat oder einzelnen Bon auswählen. Tippe für Details und Korrekturen auf die Kategorie. Über **Verlauf** vergleichst du sechs Monate. Die Ranglisten trennen passende Angebote und mögliche Variantenwechsel. In der Monatsansicht lassen sich Gesamtbudget und Kategorieziele in CHF setzen. Der Coach berücksichtigt bestätigte Bons, kennzeichnet mögliche doppelte Importe und berechnet Ausgaben nach Laden und Kategorie. Ein Betrag unter dem Ziel kann auch auf fehlende Belege oder Vorräte zurückgehen.
 3. **Sparregel speichern** übernimmt einen konkreten Produktwechsel für den nächsten Einkauf. Die Regel prüft die aktuelle Packungsmenge und den Preis erneut. Sie lässt sich im Coach löschen.
-4. Die [Berechnungen und Schweizer Quellen](docs/Einkaufscoach.md) sowie der [Ernte- und Lagerkalender](docs/Saison.md) erklären die einzelnen Hinweise. Der Coach funktioniert ohne KI-Zugang. Eigene Belege werden dafür lokal ausgewertet.
+4. **Läden** vergleicht die erfassten Bonzeilen bei sechs Händlern. Tagespreise, Eigenmarken, gute Käufe und Variantenwechsel lassen sich einzeln prüfen. Bei einem Bon ist ein Vergleich zum damaligen Preisstand möglich.
+5. **Familie** prüft [Kaufgewohnheiten, Aktionen und Vorrat](docs/CoachVerlauf.md). Unter **KI** lassen sich [weitere Produktarten](docs/CoachKI.md) einzeln beim freigegebenen Modell prüfen.
+6. Die [Berechnungen und Schweizer Quellen](docs/Einkaufscoach.md) sowie der [Ernte- und Lagerkalender](docs/Saison.md) erklären die einzelnen Hinweise. Der Coach funktioniert ohne KI-Zugang. Eigene Belege werden dafür lokal ausgewertet.
 
 ## Produktsuche und Haushaltsprofil
 
@@ -163,6 +165,7 @@ Bei einem lokalen Client mit stdio auf dem Docker-Host kann die Konfiguration wi
 | `shopping_plan` | Liste planen, z. B. mit `{"shopping_list":"orbit","max_shops":2}`. Alternativ direkt `items` übergeben |
 | `delivery_comparison` | Offene Artikel vor Ort und geliefert, z. B. `{"postcode":"5013","shopping_list":"orbit","live":true}`. Alternativ `items` übergeben. Ohne `live` nur gespeicherte Angebote. Zuschläge in Rappen, z. B. `"migros_slot":100` oder `"coop_slot":500` |
 | `price_comparison` | Aktuelle Angebote je Laden. `live: true` ergänzt die Online-Suche |
+| `receipt_comparison` | Preisvergleich aller sechs Läden für Monat und optional Bon-ID, zehn Gruppen pro Seite. Mit `historical` den Einkaufstag prüfen |
 | `shopping_coach` | Ausgaben, Ziele, gleiche Läden, saisonale Alternativen und Sparregeln. Optional `{"month":"2026-12"}`. Liefert bis zu 20 Tipps, keine Änderungen |
 | `price_history` | Historische Bestpreise und Durchschnitt nach Laden |
 | `price_sources` | Abdeckungs- und Abrufstatus |
