@@ -7,20 +7,20 @@ Ausgangspunkt war Commit `0a6777f`. Für jeden Durchgang wurde ein neues lokales
 Alle Beispiele sind synthetisch. Die folgenden Zahlen beschreiben nur diese Stichprobe.
 
 - [receipt-extract](https://github.com/Tobjoe/receipt-extract/tree/8d2ebf81c17955504c62dfb99bc71863b2c6db44/data/golden) enthält kleine PNGs mit englischen Artikelbezeichnungen. Bei Migros (easy_2), Denner (easy_4) und Coop Pronto (hard_2) stimmen nach der Änderung alle sechs Artikel mit Namen, Stückzahl und Betrag mit den Referenzdateien überein. Vorher war keine Zeile vollständig richtig. Auch Kaufdatum, Händler und Bonbetrag stimmen. Fehlende Packungsgewichte verhindern belastbare Preisvergleiche. Das Café Bern (easy_1) bleibt ohne Zuordnung zu einer Kette.
-- [BelegBench v3-ch](https://huggingface.co/datasets/keyvan-ai/belegbench/viewer/v3-ch/test) enthält komplexere Bons fiktiver Geschäfte. Für jede Datei sind die positiven Zeilenbeträge in Rappen mit den Sollwerten abgeglichen. Ein Betrag zählt höchstens so oft, wie er pro Datei in der Referenz vorkommt. Das prüft weder die Zuordnung zum richtigen Produkt noch Gewichte, Namen oder die vollständige Rechnung. Die vier Rabattzeilen sind von dieser Metrik ausgenommen. Fiktive Läden wurden keiner realen Kette zugeordnet.
+- [BelegBench v3-ch](https://huggingface.co/datasets/keyvan-ai/belegbench/viewer/v3-ch/test) enthält komplexere Bons fiktiver Geschäfte. Für jede Datei sind die positiven Zeilenbeträge in Rappen mit den Sollwerten abgeglichen. Ein Betrag zählt höchstens so oft, wie er pro Datei in der Referenz vorkommt. Das prüft weder die Zuordnung zum richtigen Produkt noch Gewichte, Namen oder die vollständige Rechnung. Die vier Rabattzeilen sind von dieser Metrik ausgenommen. Die Tabelle verwendet die deutschen und englischen Tesseract-Sprachdaten aus dem Docker-Image. Fiktive Läden wurden keiner realen Kette zugeordnet.
 
 | Datensatzzeile | Soll | Treffer vorher | Treffer nachher | Zusätzliche Beträge nachher |
 | --- | ---: | ---: | ---: | ---: |
-| 35 | 15 | 15 | 15 | 0 |
+| 35 | 15 | 14 | 15 | 0 |
 | 417 | 19 | 15 | 16 | 0 |
-| 429 | 6 | 6 | 6 | 0 |
+| 429 | 6 | 5 | 6 | 0 |
 | 454 | 13 | 13 | 13 | 0 |
-| 493 | 24 | 22 | 22 | 0 |
-| 719 | 22 | 3 | 17 | 3 |
-| 751 | 12 | 9 | 12 | 0 |
-| **Summe** | **111** | **83** | **101** | **3** |
+| 493 | 24 | 20 | 22 | 0 |
+| 719 | 22 | 4 | 17 | 3 |
+| 751 | 12 | 6 | 12 | 0 |
+| **Summe** | **111** | **77** | **101** | **3** |
 
-Vorher gab es 19 zusätzliche Beträge, unter anderem Rückgeld und Steuerzeilen. Bei Foto 719 wurden drei Beträge weiterhin falsch gelesen. Auch 417 und 493 haben Lücken. Prüfe die Zeilen im Original, bevor du Beträge für den Coach freigibst.
+Vorher gab es 18 zusätzliche Beträge, unter anderem Rückgeld und Steuerzeilen. Beim ersten lokalen Durchgang mit ausschliesslich englischen Sprachdaten waren es 83 Treffer und 19 zusätzliche Beträge. Bei Foto 719 wurden drei Beträge weiterhin falsch gelesen. Auch 417 und 493 haben Lücken. Prüfe die Zeilen im Original, bevor du Beträge für den Coach freigibst.
 
 ## Listen und Vergleich
 

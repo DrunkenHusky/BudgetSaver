@@ -71,9 +71,12 @@ def _run(args: list[str], data: bytes = b"") -> bytes:
 
 
 @lru_cache(maxsize=1)
+def _languages() -> list[str]:
+    return _run(["tesseract", "--list-langs"]).decode().split()
+
+
 def _language() -> str:
-    languages = _run(["tesseract", "--list-langs"]).decode().split()
-    return "deu" if "deu" in languages else "eng"
+    return "deu" if "deu" in _languages() else "eng"
 
 
 def _image(data: bytes) -> Image.Image:
@@ -90,12 +93,12 @@ def _image(data: bytes) -> Image.Image:
         raise ValueError("Bitte PDF, JPEG, PNG, WebP oder eine UTF-8-Textdatei wählen.") from None
 
 
-def _ocr_pass(im: Image.Image, layout="6") -> str:
+def _ocr_pass(im: Image.Image, layout="6", *, language=None) -> str:
     gray = ImageOps.autocontrast(im.convert("L"))
     buf = io.BytesIO()
     gray.save(buf, "PNG")
     result = _run(
-        ["tesseract", "stdin", "stdout", "-l", _language(), "--psm", layout],
+        ["tesseract", "stdin", "stdout", "-l", language or _language(), "--psm", layout],
         buf.getvalue(),
     )
     return result.decode("utf-8", "replace").strip()
@@ -104,12 +107,32 @@ def _ocr_pass(im: Image.Image, layout="6") -> str:
 _UNCLEAR_PRICE = re.compile(r"\b\d{1,4}[.,](?:\d[/OISl|?]|[/OISl|?]\d)(?!\d)")
 
 
+_UNCLEAR_GRAM = re.compile(r"(?<=\d)\s+(?:9|qg?)(?=\s+(?:CHF\s*)?\d+[.,]\d{2}\b)", re.I)
+
+
+def _verify_grams(text: str, im: Image.Image) -> str:
+    # In some fonts Tesseract (deu) reads a lower-case g as a 9.
+    # Require independent corroboration of the entire row, including its price.
+    if not _UNCLEAR_GRAM.search(text) or _language() != "deu" or "eng" not in _languages():
+        return text
+    try:
+        retry = _ocr_pass(im, language="eng")
+    except ValueError:
+        return text
+    observed = {"".join(line.split()) for line in retry.splitlines()}
+    rows = []
+    for line in text.splitlines():
+        fixed = _UNCLEAR_GRAM.sub(" g", line)
+        rows.append(fixed if "".join(fixed.split()) in observed else line)
+    return "\n".join(rows)
+
+
 def _ocr(im: Image.Image) -> str:
     # Small screenshots often lose decimal points and entire digits at native resolution.
     # Bound the longest edge, including tall, narrow receipts.
     if im.width < 600 and max(im.size) <= 800:
         im = im.resize((im.width * 2, im.height * 2), Image.Resampling.LANCZOS)
-    text = _ocr_pass(im)
+    text = _verify_grams(_ocr_pass(im), im)
     if not _PRICE.search(_DATE.sub("", text)) and not _UNCLEAR_PRICE.search(text):
         # A sideways image can lack camera orientation metadata. Ask Tesseract to
         # detect the page orientation and layout when the first pass found no price.
@@ -145,29 +168,40 @@ def _ocr(im: Image.Image) -> str:
     return "\n".join(lines)
 
 
+def _ocr_quality(text):
+    totals = [m for line in text.splitlines() if (m := _TOTAL.fullmatch(line))]
+    rows = _rules(text[:MAX_TEXT], "receipt").items
+    total = _rappen(totals[0]) if totals else None
+    complete = bool(rows and total and total == sum(round(r.price * 100) for r in rows))
+    # Two cash totals can be printed on either side of a rounding line.
+    consistent = bool(totals and max(map(_rappen, totals)) - min(map(_rappen, totals)) <= 2)
+    return complete, bool(consistent and rows), len(rows) - len(_UNCLEAR_GRAM.findall(text))
+
+
 def _receipt_ocr(im: Image.Image) -> tuple[str, str]:
-    """One bounded retry for a photographed slip, preserving a better original."""
+    """One bounded retry on an incomplete photo. Keep the better read, never mix prices."""
     text = _ocr(im)
-    if any(_TOTAL.fullmatch(line) for line in text.splitlines()) and not _BROKEN_WEIGHT.search(text):
+    quality = _ocr_quality(text)
+    if quality[0]:
         return text, ""
     corrected = receipt_scan.rectify(im)
     method = "Perspektivkorrektur"
     if corrected is None and max(im.size) <= 1700 and _BROKEN_WEIGHT.search(text):
         corrected = im.resize((round(im.width * 1.5), round(im.height * 1.5)), Image.Resampling.LANCZOS)
         method = "Vergrösserung"
+    alternate = _language() == "deu" and "eng" in _languages()
+    if corrected is None and alternate and quality[2]:
+        scale = 2 if im.width < 600 and max(im.size) <= 800 else 1
+        corrected = (
+            im if scale == 1 else im.resize((im.width * scale, im.height * scale), Image.Resampling.LANCZOS)
+        )
+        method = "zweite Lesung"
     if corrected is not None:
         try:
-            retry = _ocr_pass(corrected)
+            retry = _ocr_pass(corrected, language="eng") if alternate else _ocr_pass(corrected)
         except ValueError:
             return text, ""
-
-        def quality(s):
-            totals = [m for line in s.splitlines() if (m := _TOTAL.fullmatch(line))]
-            rows = _rules(s[:MAX_TEXT], "receipt").items
-            complete = bool(rows and totals and _rappen(totals[0]) == sum(round(r.price * 100) for r in rows))
-            return complete, bool(totals), len(rows)
-
-        if quality(retry) > quality(text):
+        if _ocr_quality(retry) > quality:
             return retry, " + " + method
     return text, ""
 
@@ -304,7 +338,7 @@ _QTY = re.compile(
 )
 _COUNT = re.compile(r"(?<!\w)(\d{1,3})\s*[x×*]\s*", re.I)
 _TOTAL = re.compile(
-    r"^\s*(?:gesamt(?:total|betrag)?|total(?:e|betrag)?|summe|zu bezahlen|endbetrag)"
+    r"^\s*(?:gesamt(?:total|betrag)?|total(?:e|betrag)?|summe|zu bezah(?:len)?|endbetrag)"
     r"\s*:?\s*(?:CHF|Fr\.?)?\s*:?\s*(\d{1,6})[.,](\d{2}|[–—-])\s*(?:CHF|Fr\.?)?\s*$",
     re.I,
 )

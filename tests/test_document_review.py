@@ -43,6 +43,7 @@ def test_high_resolution_read_of_small_receipt():
     ],
 )
 def test_keep_better_read(monkeypatch, second, expected):
+    monkeypatch.setattr(documents, "_languages", lambda: ["eng"])
     frame = Image.new("L", (750, 900))
     monkeypatch.setattr(documents, "_ocr", lambda im: "Brot 2.40\nMilch 1.50")
     monkeypatch.setattr(documents.receipt_scan, "rectify", lambda im: frame)
@@ -190,3 +191,11 @@ def test_fruit_does_not_match_drink():
         )
         is None
     )
+
+
+def test_gram_confirmation_requires_independent_evidence(monkeypatch):
+    monkeypatch.setattr(documents, "_languages", lambda: ["deu", "eng"])
+    first = "Butter 250 9 2.80\nÄpfel 300 9 4.30\nBirnen 500 9 2.40"
+    second = "Butter 250g 2.80\nÄpfel 300 g 4.40\nBirnen 400 g 2.40"
+    monkeypatch.setattr(documents, "_ocr_pass", lambda im, language=None: second if language else first)
+    assert documents._ocr(Image.new("L", (820, 320))) == first.replace("250 9", "250 g")
