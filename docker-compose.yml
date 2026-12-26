@@ -13,6 +13,12 @@ services:
       TZ: Europe/Zurich
       RAPPEN_MCP_TOKEN: "${RAPPEN_MCP_TOKEN:-}"
       ORBIT_LIST_ID: "${ORBIT_LIST_ID:-}"
+      # Optionale Produktsuche. Zugangsdaten in einer privaten .env im Projektordner setzen.
+      AI_BASE_URL: "${AI_BASE_URL:-https://api.openai.com/v1}"
+      AI_API_KEY: "${AI_API_KEY:-}"
+      AI_MODEL: "${AI_MODEL:-gpt-4.1-mini}"
+      AI_MODELS: "${AI_MODELS:-}"
+      AI_EMBED_MODEL:
       OLLAMA_VISION: "${OLLAMA_VISION:-1}"
       OLLAMA_MODEL: "${OLLAMA_MODEL:-}"
       OLLAMA_HOST: "${OLLAMA_HOST:-127.0.0.1}"

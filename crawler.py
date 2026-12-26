@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from threading import Lock
 
+import semantic
 import storage
 from config import INTERVAL, SHOPS, now
 
@@ -49,7 +50,7 @@ def refresh(shops=None, manual=False):
         running.update(shops)
     if not shops:
         return {}
-    terms = [r["name"] for r in storage.items() if not r["done"]]
+    terms = semantic.expand([r["name"] for r in storage.items() if not r["done"]])
     with ThreadPoolExecutor(max_workers=6) as pool:
         jobs = {pool.submit(fetch_one, s, terms): s for s in shops}
         return {jobs[f]: f.result() for f in as_completed(jobs)}
@@ -74,6 +75,7 @@ def lookup(terms):
     def fingerprint(term):
         return hashlib.sha256(norm(term).encode()).hexdigest()
 
+    terms = semantic.expand(terms)
     with _guard:
         if running.intersection(("coop", "migros")):
             return {"busy": True}

@@ -11,7 +11,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+import matching
 import prices
+import semantic
 import shipping
 import storage
 from config import now, today
@@ -50,7 +52,7 @@ class Options(BaseModel):
 
 
 class Request(Options):
-    action: Literal["compare", "refresh", "poll", "adjust", "cached"] = "compare"
+    action: Literal["compare", "refresh", "poll", "adjust", "cached", "resolve"] = "compare"
     basket: str | None = Field(None, max_length=64)
 
 
@@ -122,8 +124,9 @@ def _fetch(key, shop, terms, postcode):
     error = None
     products = []
     try:
-        raw = catalog.fetch(shop, terms, postcode)
+        raw = catalog.fetch(shop, semantic.expand(terms), postcode)
         products = _normalize(shop, raw)
+
     except Exception as exc:
         logging.warning("Liefervergleich %s: %s", shop, type(exc).__name__)
         error = "Online-Abruf fehlgeschlagen. Bitte später erneut versuchen."
@@ -174,9 +177,9 @@ def _start(shop, terms, postcode, request, refresh):
         return key, job, None
 
 
-def _line_choices(item, products, used):
+def _line_choices(item, products, used, matcher):
     choices = {}
-    for option in prices.comparison(item, products):
+    for option in prices.comparison(item, products, matcher=matcher):
         if option["status"] != "current" or option["condition"]:
             continue
         url = option["url"]
@@ -189,6 +192,12 @@ def _line_choices(item, products, used):
                 k: option[k]
                 for k in (
                     "name",
+                    "match",
+                    "confidence",
+                    "reasons",
+                    "premium",
+                    "over_budget",
+                    "per_wash",
                     "url",
                     "cents",
                     "quantity",
@@ -218,13 +227,14 @@ def _basket(shop, items, cache, opts, local):
         for p in cache["products"]
         if p.get("postcode") == opts.postcode or (shop == "coop" and p.get("postcode") is None)
     ]
+    matcher = matching.Matcher([i["name"] for i in items], channel=shop)
     lines = []
     used = {}
     changes = opts.choices.get(shop, {})
     subtotal = 0
     count = 0
     for i, item in enumerate(items):
-        choices = _line_choices(item, products, used)
+        choices = _line_choices(item, products, used, matcher)
         change = changes.get(i)
         chosen = (
             next((o for o in choices if o["url"] == change.url), None)
@@ -280,7 +290,7 @@ def _basket(shop, items, cache, opts, local):
     )
 
 
-def compare(items, opts, *, live=False, refresh=False, block=False, group="input"):
+def compare(items, opts, *, live=False, refresh=False, block=False, group="input", resolve_ai=False):
     if not items:
         raise ValueError("Es gibt keine offenen Artikel für den Vergleich.")
     if len(items) > 200:
@@ -299,7 +309,17 @@ def compare(items, opts, *, live=False, refresh=False, block=False, group="input
     if block and running:
         wait(running, timeout=85)
     prefs = storage.settings()
-    offline = prices.plan(items, storage.records(), prefs["limit"], prefs["fee"], prefs["enabled"])
+    ai = {}
+    if resolve_ai:
+        ai["local"] = semantic.resolve(terms, storage.records())
+    offline = prices.plan(
+        items,
+        storage.records(),
+        prefs["limit"],
+        prefs["fee"],
+        prefs["enabled"],
+        matcher=matching.Matcher([r["name"] for r in items]),
+    )
     local = {k: offline[k] for k in ("count", "subtotal", "fee", "total", "limit", "groups", "baseline")}
     local.update(
         note="Filialschätzung mit den gespeicherten Preisen. Bei Coop dienen Katalogpreise als Näherung.",
@@ -321,9 +341,12 @@ def compare(items, opts, *, live=False, refresh=False, block=False, group="input
                 else "Noch keine aktuellen Onlinepreise. Bitte Vergleich starten.",
             )
         else:
+            if resolve_ai:
+                ai[shop] = semantic.resolve(terms, cache["products"], channel=shop)
             online[shop] = _basket(shop, items, cache, opts, local)
     return dict(
         unavailable=[shipping.terms("aldi")],
+        ai=ai,
         list=group,
         basket=_fingerprint([group, items]),
         requested=len(items),
@@ -341,10 +364,17 @@ def compare_current(req):
     items = open_rows(group)
     if req.basket and req.basket != _fingerprint([group, items]):
         raise ValueError("Die Einkaufsliste hat sich geändert. Bitte neu vergleichen.")
-    if req.action in ("adjust", "poll") and not req.basket:
+    if req.action in ("adjust", "poll", "resolve") and not req.basket:
         raise ValueError("Bitte Vergleich starten.")
     live = req.action in ("compare", "refresh")
-    result = compare(items, req, live=live, refresh=req.action == "refresh", group=group)
+    result = compare(
+        items,
+        req,
+        live=live,
+        refresh=req.action == "refresh",
+        group=group,
+        resolve_ai=req.action == "resolve",
+    )
     if live:
         storage.save("delivery", req.model_dump(include={"postcode", "auto", "delivery_pass"}))
     elif req.action == "adjust":

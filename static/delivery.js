@@ -98,6 +98,8 @@ const deliveryView = (() => {
     button.innerHTML = loading ? ic('loader-circle', 'spin') + 'Suche läuft' : ic('search') + 'Vergleichen'
     button.disabled = loading
     $('#newPrices').hidden = !local || loading
+    const aiButton = $('[data-do=smartDelivery]')
+    if (aiButton) aiButton.hidden = !stores.some((s) => results?.online[s]?.status === 'ready') || loading
   }
   function formOptions() {
     const f = $('#deliveryForm').elements
@@ -128,6 +130,13 @@ const deliveryView = (() => {
       inputs = { ...settings, basket: data.basket }
       results = data
       showResults()
+      if (action === 'resolve') {
+        toast(
+          Object.values(data.ai).some((r) => r.status === 'fallback')
+            ? 'KI teilweise nicht erreichbar. Prüfe die Treffer.'
+            : 'KI-Prüfung abgeschlossen.',
+        )
+      }
       if (selectedShop && modal.open && $('#cartLines')) {
         if (data.online[selectedShop].status === 'ready') openCart(selectedShop, true)
         else modal.close()
@@ -138,7 +147,7 @@ const deliveryView = (() => {
       if (seq !== version) return
       submitButton.disabled = false
       submitButton.innerHTML = ic('search') + 'Vergleichen'
-      if (action !== 'adjust') {
+      if (action !== 'adjust' && action !== 'resolve') {
         inputs = null
         results = null
         if (selectedShop && modal.open) modal.close()
@@ -215,6 +224,7 @@ const deliveryView = (() => {
       <label class="row"><input name="auto" type="checkbox" ${f.auto ? 'checked' : ''}>Onlinepreise automatisch aktualisieren</label>
       <small>Beim Vergleich gehen Suchbegriffe an beide Shops und die PLZ an Migros. Die PLZ bleibt für deinen Haushalt gespeichert. Mit automatischer Aktualisierung wird die aktive Liste regelmässig neu abgefragt.</small>
       <div class="spread wrap" id="newPrices" hidden><small>Preise bis zu 3 Stunden gespeichert</small>${btn('onlineRefresh', 'refresh-cw', 'Neu abrufen', 'soft')}</div>
+      ${D.smart.enabled ? btn('smartDelivery', 'sparkles', 'Warenkörbe mit KI prüfen', 'soft full') : ''}
       </form>
       <div id="deliveryResults" class="stack" aria-live="polite"></div>
       <section class="card pad stack">${shopHead('aldi', 'In der Schweiz eingestellt')}<p class="small">${e(config.shops.aldi.tariff)} ALDI bleibt im Filialvergleich. ${link(config.shops.aldi.sources[1], 'Hintergrund')}</p></section>
@@ -263,6 +273,7 @@ const deliveryView = (() => {
       <div class="spread"><div class="grow">${item}</div><b class="money">${money(a.total)}</b></div>
       <div>${link(a.url, a.name)} ${promo(a)}
       <small class="subline">${a.packs} × ${e(a.pack_label || '') || qty(a)} zu ${money(a.cents)}${a.variable_weight ? ' · Gewicht geschätzt' : ''}${a.extra ? ' · ' + a.extra + ' zusätzlich' : ''}</small>
+      ${a.match !== 'Regeln' || a.reasons?.length ? evidence(a) : ''}
       ${a.delivery_note ? note(e(a.delivery_note)) : ''}</div>
       <div class="spread wrap">${
         line.choices.length > 1
@@ -379,5 +390,16 @@ const deliveryView = (() => {
     const o = results.online[selectedShop].lines[i].selected
     return adjust(i, o.url, o.extra + change)
   }
-  return { render, openCart, packs, compare, copy, stop }
+  async function resolve(button) {
+    if (!results || !inputs?.basket) return
+    button.disabled = true
+    button.innerHTML = ic('loader-circle', 'spin') + 'Prüfung läuft …'
+    try {
+      await request('resolve', inputs)
+    } finally {
+      button.disabled = false
+      button.innerHTML = ic('sparkles') + 'Warenkörbe mit KI prüfen'
+    }
+  }
+  return { render, openCart, packs, compare, copy, stop, resolve }
 })()

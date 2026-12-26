@@ -6,8 +6,11 @@ from mcp.server.mcpserver import MCPServer
 
 import crawler
 import delivery
+import household
+import matching
 import orbit
 import prices
+import semantic
 import storage
 from api_models import Article
 from config import SHOPS, today
@@ -34,9 +37,10 @@ def shopping_plan(
     max_shops: Literal[1, 2, 6] | None = None,
     shopping_list: Literal["own", "orbit", "sample"] | None = None,
     extra_shop_cents: int | None = None,
+    use_ai: bool = True,
 ) -> dict[str, Any]:
     """Optimiere die offenen Artikel oder eine übergebene Liste, z.B. aus Orbit. Keine Änderungen.
-    Vergleicht die abgedeckten Artikel, ganze Packungen und Zusatzkosten je weiterem Laden."""
+    Nutzt Haushaltsregeln und bei aktivierter KI öffentliche Produkttitel und offene Artikelnamen für die Suche. use_ai=False verhindert neue KI-Anfragen."""
     prefs = storage.settings()
     group = shopping_list or prefs["active"]
     rows = (
@@ -49,7 +53,13 @@ def shopping_plan(
     fee = prefs["fee"] if extra_shop_cents is None else extra_shop_cents
     if not 0 <= fee <= 5000:
         raise ValueError("Zuschlag von 0 bis 5000 Rappen wählen.")
-    result = prices.plan(rows, storage.records(), max_shops or prefs["limit"], fee, prefs["enabled"])
+    offers = storage.records()
+    terms = [i["name"] for i in rows]
+    smart = semantic.resolve(terms, offers) if use_ai else {"status": "cached_only"}
+    result = prices.plan(
+        rows, offers, max_shops or prefs["limit"], fee, prefs["enabled"], matcher=matching.Matcher(terms)
+    )
+    result["ai"] = smart
     for r in result["rows"]:
         r.pop("alternatives", None)
     return concise(
@@ -75,10 +85,11 @@ def delivery_comparison(
     delivery_pass: bool = False,
     first_order: bool = False,
     additional: dict[str, int] | None = None,
+    use_ai: bool = True,
 ) -> dict[str, Any]:
     """Vergleiche offene Listenpositionen mit je einer Lieferung von Migros bzw. Coop inklusive Gebühren.
     live=True fragt fehlende Onlinepreise ab und übermittelt Suchbegriffe an beide Shops und die PLZ an Migros.
-    Sonst nur lokaler Preisstand. Zuschläge und Beträge in Rappen, Migros ohne Fenster als Spanne.
+    Bei live=True und aktivierter KI verarbeitet die Modell-API auch Suchbegriffe und öffentliche Produkttitel, ausser use_ai=False. Sonst nur lokaler Preisstand. Zuschläge und Beträge in Rappen, Migros ohne Fenster als Spanne.
     Nur vollständige Körbe über dem Mindestwert vergleichen. Coop ist eine Schätzung. Kein Bestellvorgang."""
     opts = delivery.Options(
         postcode=postcode,
@@ -91,7 +102,12 @@ def delivery_comparison(
     group = shopping_list or storage.settings()["active"]
     rows = [i.model_dump() for i in items] if items is not None else delivery.open_rows(group)
     data = delivery.compare(
-        rows, opts, live=live, block=live, group="input" if items is not None else group
+        rows,
+        opts,
+        live=live,
+        block=live,
+        resolve_ai=live and use_ai,
+        group="input" if items is not None else group,
     )
     for quote in data["online"].values():
         for row in quote.get("lines", []):
@@ -100,10 +116,15 @@ def delivery_comparison(
 
 
 @server.tool()
-def price_comparison(article: Article, live: bool = False) -> dict[str, Any]:
-    """Vergleiche einen Artikel bei allen Läden, mit Quelle und Gültigkeit. live=True sucht zusätzlich online bei Coop und Migros. Beträge in Rappen."""
+def price_comparison(article: Article, live: bool = False, use_ai: bool = True) -> dict[str, Any]:
+    """Vergleiche einen Artikel bei allen Läden, mit Quelle und Gültigkeit. live=True sucht zusätzlich online bei Coop und Migros. Beträge in Rappen. use_ai nutzt den aktivierten KI-Dienst für die Produktauswahl."""
     lookup = crawler.lookup([article.name]) if live else None
-    opts = prices.comparison(article.model_dump(), storage.records())
+    offers = storage.records()
+    smart = semantic.resolve([article.name], offers) if use_ai else {"status": "cached_only"}
+    matcher = matching.Matcher([article.name])
+    opts = prices.comparison(article.model_dump(), offers, matcher=matcher, suggestions=True)
+    suggestions = [o for o in opts if o["confidence"] == "prüfen" and o["status"] == "current"][:6]
+    opts = [o for o in opts if o["confidence"] != "prüfen"]
     best = {}
     for o in opts:
         if o["status"] == "current":
@@ -112,6 +133,8 @@ def price_comparison(article: Article, live: bool = False) -> dict[str, Any]:
         dict(
             as_of=today().isoformat(),
             lookup=lookup,
+            ai=smart,
+            suggestions=suggestions,
             prices=list(best.values()),
             conditional=[o for o in opts if o["status"] == "conditional"][:6],
             missing=[k for k in SHOPS if k not in best],
@@ -124,7 +147,7 @@ def price_history(article: Article, days: int = 90) -> dict[str, Any]:
     """Historische Tiefstpreise und Tagesdurchschnitte je Laden. Inklusive bestätigter Belege."""
     if not 1 <= days <= 365:
         raise ValueError("1–365 Tage wählen.")
-    result = prices.history(article.model_dump(), storage.records(days, article.model_dump()), days)
+    result = matching.filtered_history(article.model_dump(), days, household.Context())
     result.pop("points")
     return concise(result)
 

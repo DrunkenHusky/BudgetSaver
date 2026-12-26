@@ -45,3 +45,12 @@ Für einen Test mit den eigenen **öffentlichen Shopdaten** eine aktuelle Datenb
 Der Test startet mit dem Familienkorb und der PLZ **5013 Niedergösgen**. Er prüft ungültige Eingaben, Treffer bei beiden Shops, Zeitfenstergebühren, Lieferpass, Produktauswahl, Mengenänderung, Zwischenablage und die automatische Aktualisierung. Die Daten sind standardmässig synthetisch. Für einen Lauf mit vorhandenen Katalogen ergänze `--prices data/rappen.db --snapshot /pfad/zu/angeboten`. Der Ordner enthält je eine aktuelle `migros.json` und `coop.json` mit dem Ergebnis von `sources.delivery.fetch` für 5013 und die 30 Artikelnamen. Der Liefervergleichstest verwendet die Bildschirmgrössen und Touch-Eingaben oben ohne CPU- oder Netzdrosselung.
 
 Der separate Helfertest simuliert die Produktseiten in Chromium auf Mobilgerät und Desktop. Er kontrolliert auch Preis- und PLZ-Abweichungen, Abbruch, Neuladen und unklare Mengen. Er benötigt keine Händlerkonten und führt keine Bestellung aus.
+
+## Produktsuche mit einem Testanbieter
+
+```sh
+.venv/bin/python qa/smart_touch.py --out /tmp/rappen-smart
+.venv/bin/python qa/smart_touch.py --width 412 --out /tmp/rappen-smart-breit
+```
+
+Die echte Web-App verwendet einen lokalen HTTP-Testdienst mit synthetischen Chat- und Embedding-Antworten. Geprüft werden unter anderem «Gschwellti» als Kartoffeln, Modellwechsel, Aufpreisgrenze, Ausschlüsse, Merken und Vergessen. Das ist ein Schnittstellen- und Bedienungstest. Trefferqualität, Laufzeit und Preis eines konkreten externen Modells sind separat zu beurteilen.
