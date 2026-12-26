@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from mcp.server.transport_security import TransportSecuritySettings
@@ -72,6 +73,7 @@ async def life(app):
 
 
 app = FastAPI(lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(GZipMiddleware, minimum_size=1200, compresslevel=3)
 app.mount("/static", StaticFiles(directory=ROOT / "static"))
 ocr_gate = asyncio.Semaphore(1)
 image_gate = asyncio.Semaphore(5)
@@ -113,7 +115,7 @@ async def protect(request: Request, call_next):
         "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'"
     )
     if path.startswith("/api/"):
-        response.headers["Cache-Control"] = "no-store"
+        response.headers.setdefault("Cache-Control", "no-store")
     return response
 
 
@@ -154,7 +156,7 @@ def index():
 @app.get("/api/state")
 def index_data():
     prefs = storage.settings()
-    rows = storage.items()
+    rows = storage.items(prefs["active"])
     offers = storage.records()
     shopping = prices.plan(rows, offers, prefs["limit"], prefs["fee"], prefs["enabled"])
     with storage.db() as c:
@@ -252,6 +254,7 @@ def search(
     opts.sort(
         key=lambda o: (
             o["status"] != "current",
+            bool(query) and not prices.matches(query, o["name"]),
             -(1 - o["cents"] / o["regular"] if o["regular"] else 0),
             not o["promo"],
             len(o["name"]),
@@ -274,6 +277,7 @@ def compare(
     for shop in SHOPS:
         matches = [o for o in opts if o["shop"] == shop and o["status"] in ("current", "conditional")]
         if matches:
+            matches.sort(key=lambda o: o["status"] != "current")
             ranking.extend(matches[:5])
     ranking.sort(key=lambda o: (o["status"] != "current", o["total"]))
     return dict(offers=ranking, history=prices.history(item, storage.records(days, item), days))

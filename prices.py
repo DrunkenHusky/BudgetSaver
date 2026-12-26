@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections import defaultdict
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
@@ -47,7 +48,8 @@ def cents(price):
 @lru_cache(maxsize=50000)
 def norm(text):
     s = unicodedata.normalize("NFKD", text.casefold()).encode("ascii", "ignore").decode()
-    return " ".join(re.findall("[a-z0-9]+", s))
+    words = " ".join(re.findall("[a-z0-9]+", s))
+    return re.sub(r"\b(?:wc ?papier|klopapier)\b", "toilettenpapier", words)
 
 
 # Whole-word synonyms. A generic list entry may be filled with different brands.
@@ -105,6 +107,16 @@ GROUPS = {
     "zucker": ["zucker", "kristallzucker", "feinkristallzucker"],
     "kase": ["kase", "gruyere", "emmentaler", "gouda", "appenzeller", "tilsiter"],
     "mozzarella": ["mozzarella", "mozzarelline"],
+    "lachs": [
+        "lachs",
+        "lachsfilet",
+        "lachsfilets",
+        "lachsruckenfilet",
+        "wildlachsfilets",
+        "wildlachsfilet",
+        "wildlachs",
+    ],
+    "broccoli": ["broccoli", "brokkoli"],
 }
 REVERSE = {k: v for v, a in GROUPS.items() for k in a}
 NOT_FOOD = set(
@@ -114,6 +126,11 @@ FRUIT_EXCLUDE = set(
     "chirat joffy hugo party pops scheiben rondellen koscher blévita blevita hundesnack kuchenstuck rortli vide dampf gedampft flips dar vida mineralwasser wasser volvic milchbrei fruchtschnitten monaten monat jahren babybio hipp quetschbeutel cracker joghurt jogurt quark fruchtequark fruchtriegel fruchtchips zauberriegel gerieben gemusebanane platanos gummis mit stange sauer essig gewurzgurken essiggurken fix selber knusper rohschinken sauce frittes flocken nesseln apfelmark pommes wedges stock rosti gnocchi gratin salzig puree gewurz frier panade".split()
 )
 PAIR_EXCLUDE = {
+    "pouletbrust": "hauchdunn smoky aufschnitt hauchfein curry braten gerauchert charcuterie".split(),
+    "linsen": "burger spaghetti penne fusilli nudeln dahl dal pasta mit eintopf crackers sticks".split(),
+    "toilettenpapier": "feucht feuchtes feuchte feuchtem tucher feuchttucher".split(),
+    "gruyere": "schmelzkase schmelzkasescheiben schmelzkasezubereitung fondue kasegeback sandwich".split(),
+    "lachs": "blatterteig onigiri sushi sashimi tataki forelle vegan vegane veganer alternative crevettenspiess graved gebeizt gerauchert spinat pastete canape pflanzenbasis".split(),
     "butter": "sel joghurt chicken mit mehl rama laugenspitz brezel laugenbrezel erdnuss peanut gesalzen krauter truffel croissant gipfel zopf mandel bretzel vegan pflanzlich".split(),
     "milch": "ziegen hafer soja vegan mandel schokoladen kaffee kondens kakao latte yoghurt joghurt drinkpulver".split(),
     "eier": "picnic gekocht gekochte gefarbt pic nic picknick surprise teigwaren spaghetti".split(),
@@ -123,18 +140,26 @@ PAIR_EXCLUDE = {
     "zucker": ["vanillin", "vanille"],
     "mehl": ["mit", "teig"],
     "ruebli": ["mit", "erbsen"],
-    "mozzarella": ["mit", "pizza", "tomaten"],
+    "mozzarella": ["mit", "pizza", "tomaten", "sticks", "paniert"],
     "apfel": "essig zimt mus schorle".split(),
 }
 
 
-@lru_cache(maxsize=120000)
+@lru_cache(maxsize=20000)
+def _terms(name):
+    """Group aliases for candidate selection. Full matching still checks each variant."""
+    return frozenset(REVERSE.get(word, word) for word in norm(name).split())
+
+
+@lru_cache(maxsize=20000)
 def matches(query, name):
     q, n = norm(query), norm(name)
     if not q or not n:
         return False
     if q == n:
         return True
+    if not _terms(query).issubset(_terms(name)):
+        return False
     words = set(n.split())
     requested = set(q.split())
     if (words & NOT_FOOD) - requested:
@@ -161,7 +186,7 @@ def matches(query, name):
         return False
     for key in requested:
         group = REVERSE.get(key, key)
-        if (words & set(PAIR_EXCLUDE.get(group, []))) - requested:
+        if (words & set(PAIR_EXCLUDE.get(key, PAIR_EXCLUDE.get(group, [])))) - requested:
             return False
         if key in words:
             continue
@@ -231,29 +256,40 @@ def status(o, day):
     return "current"
 
 
+@lru_cache(maxsize=4096)
+def _pack_totals(required, pack_size, cents, base):
+    # Numeric inputs only. Equal price/pack combinations recur on many days in history.
+    packs = max(1, ceil(round(required / pack_size, 9)))
+    return packs, packs * cents, round(cents * (1 if base == "Stk" else 1000) / pack_size)
+
+
 def price_for(item, o):
     if item["unit"] not in UNITS:
         return None
     need, factor = UNITS[item["unit"]]
     base, size = UNITS[o["unit"]]
-    # Stk denotes complete retail packs for non-countable products.
     if (
-        item["unit"] == "Stk"
-        and base != "Stk"
-        and not set(norm(item["name"]).split()).intersection(GROUPS["eier"])
+        need == "Stk"
+        and item["quantity"] > 1
+        and "toilettenpapier" in _terms(item["name"])
+        and (base != "Stk" or (o["quantity"] == 1 and o["source"] == "web"))
     ):
-        packs = ceil(item["quantity"])
-    elif need == base:
-        packs = ceil(round(item["quantity"] * factor / (o["quantity"] * size), 9))
+        return None
+    pack_size = o["quantity"] * size
+    if need == base:
+        packs, total, per = _pack_totals(item["quantity"] * factor, pack_size, o["cents"], base)
+    # Stk denotes complete retail packs for non-countable products.
+    elif need == "Stk" and "eier" not in _terms(item["name"]):
+        packs = max(1, ceil(item["quantity"]))
+        total, per = packs * o["cents"], round(o["cents"] * 1000 / pack_size)
     else:
         return None
-    packs = max(1, packs)
     return {
         **o,
         "packs": packs,
-        "total": o["cents"] * packs,
+        "total": total,
         "base": base,
-        "per": round(o["cents"] * (1 if base == "Stk" else 1000) / (o["quantity"] * size)),
+        "per": per,
     }
 
 
@@ -274,13 +310,22 @@ def comparison(item, offers, day=None):
 def history(item, offers, days=90):
     day = today()
     start = (day - timedelta(days=days - 1)).isoformat()
-    options = comparison(item, (o for o in offers if o["observed"] >= start), day)
     by_day = {}
-    for o in options:
-        if o["status"] in ("conditional", "future") or o["condition"]:
+    for o in offers:
+        if o["observed"] < start or o["condition"] or not matches(item["name"], o["name"]):
             continue
-        by_day.setdefault((o["observed"], o["shop"]), o)
-    points = sorted(by_day.values(), key=lambda o: o["observed"])
+        priced = price_for(item, o)
+        if not priced:
+            continue
+        key = (o["observed"], o["shop"])
+        rank = (priced["total"], priced["per"], o["shop"], o["name"])
+        if key in by_day and rank >= by_day[key][0]:
+            continue
+        priced["status"] = status(o, day)
+        if priced["status"] != "future":
+            by_day[key] = (rank, priced)
+    # Sort the daily winners, preserving the same tie order as comparison().
+    points = [row for _, row in sorted(by_day.values(), key=lambda p: (p[1]["observed"], p[0]))]
     shops = []
     for shop in SHOPS:
         series = [o for o in points if o["shop"] == shop]
@@ -305,16 +350,43 @@ def history(item, offers, days=90):
 def plan(items, offers, limit=2, fee=0, enabled=None):
     enabled = enabled if enabled is not None else list(SHOPS)
     day = today()
-    current = [o for o in offers if o["shop"] in enabled and status(o, day) == "current"]
+    # Index only requested terms, once per request. No shop data survives a write or date change.
+    requested = {term for item in items for term in _terms(item["name"])}
+    index = defaultdict(list)
+    for o in offers:
+        if o["shop"] in enabled:
+            for term in requested.intersection(_terms(o["name"])):
+                index[term].append(o)
     prepared = []
+    past = []
+    cutoff = (day - timedelta(days=364)).isoformat()
     for item in items:
+        # A match must contain every requested term, so the smallest bucket suffices.
+        candidates = min((index[t] for t in _terms(item["name"])), key=len, default=())
+        ranked = comparison(item, candidates, day)
         by_shop = {}
-        for o in comparison(item, current, day):
-            by_shop.setdefault(o["shop"], o)
+        for o in ranked:
+            if o["status"] == "current":
+                by_shop.setdefault(o["shop"], o)
         prepared.append(list(by_shop.values()))
+        past.append(
+            None
+            if by_shop
+            else min(
+                (
+                    o
+                    for o in ranked
+                    if o["observed"] >= cutoff
+                    and not o["condition"]
+                    and o["status"] in ("expired", "receipt")
+                ),
+                key=lambda o: (o["total"], o["observed"]),
+                default=None,
+            )
+        )
 
     plans = []
-    for k in range(1, len(enabled) + 1):
+    for k in range(1, min(limit, len(enabled)) + 1):
         for combo in combinations(enabled, k):
             picks = [next((o for o in options if o["shop"] in combo), None) for options in prepared]
             used = {o["shop"] for o in picks if o}
@@ -332,17 +404,15 @@ def plan(items, offers, limit=2, fee=0, enabled=None):
                 )
             )
     plans.sort(key=lambda p: (-p["count"], p["total"], len(p["shops"]), p["shops"]))
-    chosen = next(p for p in plans if len(p["shops"]) <= limit)
+    chosen = plans[0]
     single = [
         dict(shop=p["shops"][0], count=p["count"], total=p["total"]) for p in plans if len(p["shops"]) == 1
     ]
     baseline = single[0] if single[0]["count"] == len(items) and items else None
-    rows = []
-    for item, pick, options in zip(items, chosen["picks"], prepared):
-        row = dict(**item, best=pick, alternatives=options, past=None)
-        if not pick and not options:
-            row["past"] = history(item, (o for o in offers if o["shop"] in enabled), 365)["best"]
-        rows.append(row)
+    rows = [
+        dict(**item, best=pick, alternatives=options, past=previous)
+        for item, pick, options, previous in zip(items, chosen["picks"], prepared, past)
+    ]
     return dict(
         rows=rows,
         count=chosen["count"],

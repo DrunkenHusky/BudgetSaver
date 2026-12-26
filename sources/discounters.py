@@ -321,7 +321,7 @@ def _aldi_pages(page: str, terms: list[str], today: date):
             yield f"/de/produkte/{key}/k/{links[key]}"
 
 
-def fetch(shop: str, terms: list[str]) -> list[dict]:
+def fetch(shop: str, terms: list[str], *, issues: list[str] | None = None) -> list[dict]:
     """One bounded batch per shop. Stop on throttling, preserve good pages on partial failure."""
     parse = {"aldi": _aldi, "lidl": _lidl, "denner": _denner}[shop]
     queue = {
@@ -345,6 +345,8 @@ def fetch(shop: str, terms: list[str]) -> list[dict]:
                 # Only the Denner weekly grid queues numeric pages. Other entries are GET paths.
                 result = _denner_promotions(client, path) if isinstance(path, int) else client.get(path)
                 if result.status_code in {401, 403, 429}:
+                    if issues is not None:
+                        issues.append("Der Händler hat weitere Anfragen abgelehnt.")
                     break
                 result.raise_for_status()
                 observed = (
@@ -379,6 +381,13 @@ def fetch(shop: str, terms: list[str]) -> list[dict]:
                 failures = 0
             except (httpx.HTTPError, ValueError, TypeError, IndexError, KeyError, OverflowError) as exc:
                 logging.warning("%s %s: %s", shop, path, type(exc).__name__)
+                if issues is not None:
+                    category = "Baby & Kinder" if shop == "lidl" and "/baby-kinder/" in str(path) else ""
+                    issues.append(
+                        f"{category} nicht verfügbar."
+                        if category
+                        else "Ein Teil der Seiten war nicht verfügbar."
+                    )
                 failures += 1
     if not rows:
         raise RuntimeError(f"{shop}: Keine verwertbaren Preise auf den Händlerseiten.")

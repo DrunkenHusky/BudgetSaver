@@ -209,3 +209,33 @@ def test_stop_on_rate_limit(monkeypatch):
     with pytest.raises(RuntimeError):
         d.fetch("denner", [])
     assert calls == ["/de/aktionen/aktuelle-aktionen"]
+
+
+def test_partial_refresh_keeps_prices_and_informs_household(tmp_path, monkeypatch):
+    import config
+    import crawler
+    import storage
+
+    monkeypatch.setattr(config, "DATA", tmp_path)
+    storage.init()
+    monkeypatch.setattr(d, "LIDL_CATEGORIES", ("haushalt/h123", "baby-kinder/h456"))
+    monkeypatch.setattr(d.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(
+        d,
+        "_lidl",
+        lambda page: [dict(name="Brot", price=2, quantity=1, unit="kg", url="https://www.lidl.ch/brot")],
+    )
+
+    def respond(client, path):
+        return httpx.Response(
+            404 if "baby" in path else 200, request=httpx.Request("GET", client.base_url.join(path))
+        )
+
+    monkeypatch.setattr(httpx.Client, "get", respond)
+    assert crawler.fetch_one("lidl", []) == 1
+    result = next(s for s in storage.overview(storage.records()) if s["shop"] == "lidl")
+    assert result["success"] and result["available"] == 1
+    assert "Baby & Kinder" in result["error"]
+    monkeypatch.setattr(d, "LIDL_CATEGORIES", ("haushalt/h123",))
+    assert crawler.fetch_one("lidl", []) == 1
+    assert next(s for s in storage.overview(storage.records()) if s["shop"] == "lidl")["error"] is None

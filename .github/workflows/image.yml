@@ -40,6 +40,10 @@ jobs:
           RAPPEN_AUTO: "0"
           RAPPEN_DATA: ${{ runner.temp }}/rappen-test
         run: python -m pytest -q
+      - name: Check mobile shopping with touch input and isolated test offers
+        run: |
+          python -m pip install -r qa/requirements.txt
+          python qa/galaxy_touch.py --cpu 1 --out "$RUNNER_TEMP/touch"
 
   smoke:
     runs-on: ${{ matrix.runner }}

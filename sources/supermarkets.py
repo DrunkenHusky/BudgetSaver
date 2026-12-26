@@ -119,7 +119,13 @@ def _migros(p, observed):
     ):
         return []
     image = (p.get("imageTransparent") or (p.get("images") or [{}])[0]).get("url")
-    q, unit = _size(o.get("quantity"))
+    pack = o.get("quantity") or ""
+    q, unit = _size(pack)
+    # A 12×200 Blatt pack is 12 rolls, not 2,400 pieces or one single roll.
+    if re.search(r"wc[- ]?papier|toilettenpapier|klopapier", p["title"], re.I):
+        rolls = re.search(r"\b(\d+)\s*[x×]\s*\d+\s*(?:Blatt|Bl\.)", pack, re.I)
+        if rolls:
+            q, unit = int(rolls[1]), "Stk"
     row = dict(
         name=p["title"],
         quantity=q,
@@ -344,7 +350,7 @@ def _collect_ottos(client, queries):
                 raise
 
 
-def fetch(shop: str, terms: list[str], only_search=False) -> list[dict]:
+def fetch(shop: str, terms: list[str], only_search=False, *, issues: list[str] | None = None) -> list[dict]:
     """One bounded read-only refresh. Keep successful pages if a later request fails."""
     collect = {"coop": _collect_coop, "migros": _collect_migros, "ottos": _collect_ottos}[shop]
     rows = {}
@@ -356,6 +362,8 @@ def fetch(shop: str, terms: list[str], only_search=False) -> list[dict]:
         except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
             if not rows or only_search:
                 raise
+            if issues is not None:
+                issues.append("Ein Teil der Seiten war nicht verfügbar.")
             logging.warning("%s: Teilabruf mit %s Preisen (%s)", shop, len(rows), type(exc).__name__)
     if not rows and not only_search:
         raise ValueError(f"Keine Preise aus dem Katalog von {shop} erhalten.")
