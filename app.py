@@ -35,6 +35,7 @@ from api_models import (
     ForgetSelection,
     Import,
     Login,
+    ModelCheck,
     Resolve,
     Selection,
     Settings,
@@ -305,7 +306,9 @@ def remove_rule(rule_id: int):
 def household_settings():
     provider = ai_provider.config()
     provider.pop("namespace", None)
-    return dict(profile=household.load().model_dump(), provider=provider, memory=household.memory())
+    profile, changed = household.load_with_consent()
+    provider["needs_consent"] = changed
+    return dict(profile=profile.model_dump(), provider=provider, memory=household.memory())
 
 
 @app.put("/api/household")
@@ -351,6 +354,14 @@ def forget_selection(body: ForgetSelection):
 def resolve(body: Resolve):
     terms = [body.query] if body.query else [r["name"] for r in storage.items() if not r["done"]]
     return semantic.resolve(terms, storage.records())
+
+
+@app.post("/api/household/test-model")
+def check_model(body: ModelCheck):
+    try:
+        return {"model": semantic.check_model(body.model)}
+    except ai_provider.ProviderError as err:
+        raise HTTPException(400, str(err)) from None
 
 
 @app.get("/api/delivery")

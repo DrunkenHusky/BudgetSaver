@@ -10,6 +10,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+import ai_provider
 import prices
 import storage
 from config import today
@@ -58,12 +59,26 @@ class Profile(BaseModel):
         return list(terms.values())
 
 
+def load_with_consent() -> tuple[Profile, bool]:
+    # Never send saved lists to a new destination on the strength of an old opt-in.
+    data = storage.settings(_PROFILE, {})
+    consent = data.pop("_ai_destination", None)
+    profile = Profile.model_validate(data)
+    changed = profile.enabled and (not consent or consent != ai_provider.config()["namespace"])
+    if changed:
+        profile.enabled = False
+    return profile, changed
+
+
 def load() -> Profile:
-    return Profile.model_validate(storage.settings(_PROFILE, {}))
+    return load_with_consent()[0]
 
 
 def save(profile: Profile) -> None:
-    storage.save(_PROFILE, profile.model_dump())
+    data = profile.model_dump()
+    if profile.enabled:
+        data["_ai_destination"] = ai_provider.config()["namespace"]
+    storage.save(_PROFILE, data)
 
 
 def _name(text, limit):

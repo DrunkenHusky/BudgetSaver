@@ -15,15 +15,19 @@ const householdView = (() => {
 
   function providerFields(profile, provider) {
     const { configured, endpoint, models, default_model, embedding_model } = provider
+    const protocol = provider.provider === 'anthropic' ? 'Anthropic Messages' : 'OpenAI Chat Completions'
+    const available = !profile.model || models.includes(profile.model)
     const options = Object.fromEntries([
       ['', default_model ? 'Standard · ' + default_model : 'Serverstandard'],
       ...models.filter(Boolean).map((name) => [name, name]),
     ])
     return `<section class="hh-provider">
-      ${toggle('hhEnabled', 'enabled', 'KI-Produktsuche', 'sparkles', configured && profile.enabled, !configured)}
+      ${toggle('hhEnabled', 'enabled', 'KI-Produktsuche', 'sparkles', configured && available && profile.enabled, !configured)}
       ${
         configured
-          ? `<p class="small row gap6">${ic('server')}<span class="grow">${e(endpoint)}</span></p>
+          ? `<p class="small row gap6">${ic('server')}<span class="grow">${protocol} · ${e(endpoint)}</span></p>
+        ${provider.needs_consent ? note('Die Freigabe fehlt für diesen Dienst. Prüfe die Adresse und aktiviere die KI-Suche bei Bedarf erneut.') : ''}
+        ${available ? '' : note('Das bisherige Modell ist nicht mehr verfügbar. Wähle das Modell neu und aktiviere bei Bedarf die Suche.')}
         <label>Modell${select('model', options, profile.model, 'id="hhModel"')}</label>
         ${embedding_model ? `<p class="small">Ähnlichkeitssuche mit ${e(embedding_model)}</p>` : ''}`
           : ''
@@ -31,10 +35,13 @@ const householdView = (() => {
       <p id="hhEnabledHint" class="small">${
         configured
           ? 'Bei Aktivierung erhält der Dienst nur Suchbegriffe und öffentliche Produkttitel. Belege, Adressen, PLZ, Shop-Kennungen und Vorlieben sind ausgenommen. API-Kosten sind möglich.'
-          : 'Die KI-Suche ist aus. Richte zuerst einen OpenAI-kompatiblen Dienst auf dem Rappen-Server ein.'
+          : 'Die KI-Suche ist aus. Richte Anthropic oder einen OpenAI-kompatiblen Dienst auf dem Server ein.'
       }</p>
-      <details><summary>${configured ? 'KI-Dienst wechseln' : 'KI-Dienst einrichten'}</summary>
-        <p class="small">Für <code>AI_BASE_URL</code> kannst du auf dem Server dieselbe OpenAI-kompatible Basis-URL wie bei Archivist-Supreme (<code>LLM_BASE_URL</code>) verwenden. Lege das Standardmodell mit <code>AI_MODEL</code> fest und trenne weitere Modelle in <code>AI_MODELS</code> mit Kommas. Der API-Schlüssel gehört in <code>AI_API_KEY</code>.</p>
+      <details id="hhApi"><summary>${configured ? 'KI-Dienst testen oder wechseln' : 'KI-Dienst einrichten'}</summary>
+        ${configured ? `<p class="small">Ein Test sendet einen festen Text ohne Einkaufsdaten an das ausgewählte Modell. Dabei können API-Kosten entstehen.</p>
+        <button class="btn full" type="button" id="hhTest">Modell testen</button>
+        <p class="small" id="hhResult" role="status"></p>` : ''}
+        <p class="small">Setze in der privaten <code>.env</code> auf dem Server <code>AI_PROVIDER=anthropic</code> für Claude oder <code>AI_PROVIDER=openai</code> für Chat Completions. Hinterlege den Schlüssel in <code>AI_API_KEY</code> und bei einem Gateway die Basis-URL in <code>AI_BASE_URL</code>. Lege das Standardmodell mit <code>AI_MODEL</code> fest. Trenne weitere Modell-IDs in <code>AI_MODELS</code> mit Kommas. Erstelle danach den Container neu.</p>
       </details>
     </section>`
   }
@@ -181,6 +188,24 @@ const householdView = (() => {
     )
     const form = $('#household')
     const fields = form.elements
+    const test = form.querySelector('#hhTest')
+    if (test) {
+      const result = form.querySelector('#hhResult')
+      fields.model.onchange = () => { result.textContent = '' }
+      test.onclick = async () => {
+        test.disabled = fields.model.disabled = true
+        result.textContent = 'Modell wird geprüft …'
+        try {
+          const checked = await api('household/test-model', 'POST', { model: fields.model.value, confirm: true })
+          result.textContent = checked.model + ' hat den Test erfolgreich beantwortet.'
+          if (D.smart.enabled && checked.model === D.smart.model) smartKey = ''
+        } catch (err) {
+          result.textContent = err.message
+        } finally {
+          test.disabled = fields.model.disabled = false
+        }
+      }
+    }
     $('#modal .modal-head .square').focus({ preventScroll: true })
     bindMemory(form, memory)
     submitOnce(form, async () => {

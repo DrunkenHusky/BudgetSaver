@@ -14,9 +14,11 @@ services:
       RAPPEN_MCP_TOKEN: "${RAPPEN_MCP_TOKEN:-}"
       ORBIT_LIST_ID: "${ORBIT_LIST_ID:-}"
       # Optionale Produktsuche. Zugangsdaten in einer privaten .env im Projektordner setzen.
-      AI_BASE_URL: "${AI_BASE_URL:-https://api.openai.com/v1}"
+      AI_PROVIDER: "${AI_PROVIDER:-openai}"
+      AI_AUTH_MODE: "${AI_AUTH_MODE:-auto}"
+      AI_BASE_URL: "${AI_BASE_URL:-}"
       AI_API_KEY: "${AI_API_KEY:-}"
-      AI_MODEL: "${AI_MODEL:-gpt-4.1-mini}"
+      AI_MODEL: "${AI_MODEL:-}"
       AI_MODELS: "${AI_MODELS:-}"
       AI_EMBED_MODEL:
       OLLAMA_VISION: "${OLLAMA_VISION:-1}"
