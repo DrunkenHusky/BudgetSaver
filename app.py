@@ -1,0 +1,429 @@
+"""Rappen, an owner-only Swiss grocery comparison app."""
+
+import asyncio
+import hashlib
+import io
+import os
+import secrets
+from contextlib import asynccontextmanager
+from typing import Literal
+from urllib.parse import urlsplit
+
+import httpx
+from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from mcp.server.transport_security import TransportSecuritySettings
+from PIL import Image
+
+import auth
+import crawler
+import documents
+import orbit
+import prices
+import storage
+from api_models import Article, Import, Login, Settings
+from config import DATA, INTERVAL, ORIGIN, ROOT, SHOPS, today
+from mcp_server import server
+
+key = os.getenv("RAPPEN_MCP_TOKEN", "")
+origin_host = urlsplit(ORIGIN).netloc
+mcp_app = server.streamable_http_app(
+    stateless_http=True,
+    json_response=True,
+    transport_security=TransportSecuritySettings(
+        allowed_hosts=list({origin_host, "127.0.0.1:*", "localhost:*", "[::1]:*"}),
+        allowed_origins=list({ORIGIN, "http://127.0.0.1:*", "http://localhost:*"}),
+    ),
+)
+
+
+async def worker():
+    cycle = 0
+    while True:
+        if cycle % 15 == 0 and orbit.state()["connected"]:
+            try:
+                rows = await orbit.sync()
+                if rows and not crawler.due():
+                    await run_in_threadpool(crawler.lookup, [r["name"] for r in rows])
+            except Exception:
+                pass  # orbit_status contains the error for the UI
+        if cycle % 5 == 0:
+            await run_in_threadpool(crawler.refresh)
+        cycle += 1
+        await asyncio.sleep(60)
+
+
+@asynccontextmanager
+async def life(app):
+    storage.init()
+    auth.init()
+    task = None
+    async with server.session_manager.run():
+        if os.getenv("RAPPEN_AUTO", "1") != "0":
+            task = asyncio.create_task(worker())
+        try:
+            yield
+        finally:
+            if task:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+
+app = FastAPI(lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
+app.mount("/static", StaticFiles(directory=ROOT / "static"))
+ocr_gate = asyncio.Semaphore(1)
+image_gate = asyncio.Semaphore(5)
+
+
+@app.middleware("http")
+async def protect(request: Request, call_next):
+    path = request.url.path
+    if path.startswith("/mcp"):
+        if not key:
+            return Response(status_code=404)
+        if not secrets.compare_digest(
+            request.headers.get("authorization", "").encode(), ("Bearer " + key).encode()
+        ):
+            return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+    elif path.startswith("/api/"):
+        if request.headers.get("sec-fetch-site") == "cross-site" and path != "/api/orbit/callback":
+            return Response(status_code=403)
+        if request.method not in ("GET", "HEAD") and request.headers.get("x-rappen") != "1":
+            return Response(status_code=403)
+        if path not in {"/api/session", "/api/login", "/api/logout"}:
+            request.state.username = await run_in_threadpool(auth.current, request)
+            if not request.state.username:
+                return JSONResponse(
+                    {"detail": "Bitte anmelden."}, 401, headers={"Cache-Control": "no-store"}
+                )
+        if request.method not in ("GET", "HEAD") and request.headers.get("origin") not in (None, ORIGIN):
+            return Response(status_code=403)
+        content_length = request.headers.get("content-length") or "0"
+        if not content_length.isdecimal() or int(content_length) > documents.MAX_BYTES + 65536:
+            return JSONResponse({"detail": "Datei zu gross (max. 12 MB)."}, 413)
+    response = await call_next(request)
+    if ORIGIN.startswith("https://"):
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'"
+    )
+    if path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/healthz")
+def health():
+    with storage.db() as c:
+        c.execute("SELECT 1 FROM settings LIMIT 1")
+    return dict(status="ok")
+
+
+@app.get("/api/session")
+def session(request: Request):
+    return dict(username=auth.current(request), setup=auth.needs_setup())
+
+
+@app.post("/api/login")
+def login(data: Login, request: Request, response: Response):
+    if data.setup_code is not None:
+        name = auth.setup(
+            response, data.username, data.password, data.setup_code, data.remember, request=request
+        )
+    else:
+        name = auth.login(response, data.username, data.password, data.remember, request=request)
+    return dict(username=name)
+
+
+@app.post("/api/logout")
+def logout(request: Request, response: Response):
+    auth.logout(request, response)
+    return dict(ok=True)
+
+
+@app.get("/")
+def index():
+    return FileResponse(ROOT / "static" / "index.html")
+
+
+@app.get("/api/state")
+def index_data():
+    prefs = storage.settings()
+    rows = storage.items()
+    offers = storage.records()
+    shopping = prices.plan(rows, offers, prefs["limit"], prefs["fee"], prefs["enabled"])
+    with storage.db() as c:
+        counts = {row[0]: row[1] for row in c.execute("SELECT list,count(*) FROM items GROUP BY list")}
+        imports = [dict(r) for r in c.execute("SELECT * FROM imports ORDER BY id DESC")]
+    return dict(
+        prefs=prefs,
+        counts=counts,
+        shops=SHOPS,
+        date=today(),
+        orbit=orbit.state(),
+        plan=shopping,
+        ai=documents.ai_configured(),
+        mcp=bool(key),
+        interval=INTERVAL,
+        sources=storage.overview(offers),
+        running=list(crawler.running),
+        imports=imports,
+    )
+
+
+@app.put("/api/settings")
+def settings(prefs: Settings):
+    storage.save("config", prefs.model_dump())
+    return {"ok": True}
+
+
+@app.post("/api/reset-sample")
+def reset():
+    with storage.db() as c:
+        storage.seed(c)
+    return {"ok": True}
+
+
+@app.post("/api/items")
+def add_item(article: Article):
+    group = storage.settings()["active"]
+    if group == "orbit":
+        raise HTTPException(409, "Bitte in Orbit hinzufügen.")
+    with storage.db() as c:
+        pk = c.execute(
+            "INSERT INTO items(list,name,quantity,unit) VALUES (?,?,?,?)",
+            (group, article.name, article.quantity, article.unit),
+        ).lastrowid
+    return {"id": pk}
+
+
+@app.post("/api/items/{pk}/tick")
+def tick(pk: int, done: bool):
+    with storage.db() as c:
+        if not c.execute("UPDATE items SET done=? WHERE id=?", (done, pk)).rowcount:
+            raise HTTPException(404, "Der Artikel fehlt.")
+    return {"ok": True}
+
+
+@app.put("/api/items/{pk}")
+def change_item(pk: int, article: Article):
+    with storage.db() as c:
+        if not c.execute(
+            "UPDATE items SET name=?,quantity=?,unit=? WHERE id=? AND list!='orbit'",
+            (article.name, article.quantity, article.unit, pk),
+        ).rowcount:
+            raise HTTPException(409, "Artikel fehlt oder ist in Orbit.")
+    return {"ok": True}
+
+
+@app.delete("/api/items/{pk}")
+def remove_item(pk: int):
+    with storage.db() as c:
+        if not c.execute("DELETE FROM items WHERE id=? AND list!='orbit'", (pk,)).rowcount:
+            raise HTTPException(409, "Artikel fehlt oder ist in Orbit.")
+    return {"ok": True}
+
+
+@app.get("/api/search")
+def search(
+    q: str = Query("", max_length=120),
+    shop: str = "",
+    promo: bool = False,
+    skip: int = Query(0, ge=0),
+    take: int = Query(25, ge=1, le=80),
+):
+    day = today()
+    query = prices.norm(q)
+    opts = []
+    for o in storage.records():
+        if shop and o["shop"] != shop or promo and not o["promo"]:
+            continue
+        if query and not (query in prices.norm(o["name"]) or prices.matches(query, o["name"])):
+            continue
+        tag = prices.status(o, day)
+        if tag not in ("current", "conditional"):
+            continue
+        opts.append(dict(o, status=tag))
+    opts.sort(
+        key=lambda o: (
+            o["status"] != "current",
+            -(1 - o["cents"] / o["regular"] if o["regular"] else 0),
+            not o["promo"],
+            len(o["name"]),
+            o["name"],
+        )
+    )
+    return dict(total=len(opts), results=opts[skip : skip + take])
+
+
+@app.get("/api/compare")
+def compare(
+    name: str = Query(min_length=1, max_length=210),
+    quantity: float = Query(1, gt=0, le=100000),
+    unit: str = "Stk",
+    days: int = Query(90, ge=1, le=365),
+):
+    item = dict(name=name, quantity=quantity, unit=unit)
+    opts = prices.comparison(item, storage.records())
+    ranking = []
+    for shop in SHOPS:
+        matches = [o for o in opts if o["shop"] == shop and o["status"] in ("current", "conditional")]
+        if matches:
+            ranking.extend(matches[:5])
+    ranking.sort(key=lambda o: (o["status"] != "current", o["total"]))
+    return dict(offers=ranking, history=prices.history(item, storage.records(days, item), days))
+
+
+@app.post("/api/lookup")
+def supplement(article: Article):
+    return crawler.lookup([article.name])
+
+
+@app.post("/api/refresh")
+async def refresh():
+    if crawler.running:
+        return dict(started=False, note="Preisabruf läuft bereits.")
+    if not crawler.due(True):
+        return dict(started=False, note="Preise vor weniger als 5 Minuten geprüft.")
+    asyncio.create_task(run_in_threadpool(crawler.refresh, manual=True))
+    return dict(started=True, note="Preisabruf gestartet.")
+
+
+@app.post("/api/extract")
+async def extract(file: UploadFile, kind: Literal["receipt", "flyer"]):
+    data = await file.read(documents.MAX_BYTES + 1)
+    try:
+        async with ocr_gate:
+            return await run_in_threadpool(documents.extract, data, file.filename or "beleg.jpg", kind)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@app.post("/api/imports")
+def confirm(body: Import):
+    try:
+        if body.kind == "flyer" and not body.valid_to:
+            raise ValueError("Gültigkeitsende fehlt.")
+        meta = dict(observed=body.observed, valid_from=body.valid_from, valid_to=body.valid_to)
+        rows = [prices.offer({**item.model_dump(), **meta}, body.shop, body.kind) for item in body.items]
+        return dict(id=storage.register(body.shop, body.kind, body.observed, rows))
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@app.get("/api/imports/{pk}")
+def positions(pk: int):
+    with storage.db() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM prices WHERE batch=?", (pk,))]
+
+
+@app.delete("/api/imports/{pk}")
+def delete_import(pk: int):
+    with storage.db() as c:
+        c.execute("DELETE FROM prices WHERE batch=?", (pk,))
+        c.execute("DELETE FROM imports WHERE id=?", (pk,))
+    return {"ok": True}
+
+
+@app.post("/api/orbit/connect")
+async def connect():
+    try:
+        url, state = await orbit.begin()
+    except Exception:
+        raise HTTPException(502, "Die Anmeldung bei Orbit ist zurzeit nicht verfügbar.")
+    response = JSONResponse(dict(url=url))
+    response.set_cookie(
+        "orbit_csrf", state, max_age=600, httponly=True, secure=ORIGIN.startswith("https:"), samesite="lax"
+    )
+    return response
+
+
+@app.get("/api/orbit/callback")
+async def callback(request: Request, code: str = "", state: str = ""):
+    try:
+        await orbit.complete(code, state, request.cookies.get("orbit_csrf"))
+        rows = await orbit.sync()
+        if rows:
+            asyncio.create_task(run_in_threadpool(crawler.lookup, [r["name"] for r in rows]))
+        storage.save("config", dict(storage.settings(), active="orbit"))
+        return RedirectResponse("/?orbit=ok")
+    except Exception:
+        return RedirectResponse("/?orbit=error")
+
+
+@app.post("/api/orbit/sync")
+async def sync():
+    try:
+        rows = await orbit.sync()
+        if rows:
+            asyncio.create_task(run_in_threadpool(crawler.lookup, [r["name"] for r in rows]))
+        return dict(count=len(rows))
+    except Exception:
+        raise HTTPException(502, "Orbit konnte nicht synchronisiert werden. Bitte erneut verbinden.")
+
+
+@app.delete("/api/orbit")
+async def disconnect():
+    await orbit.disconnect()
+    return {"ok": True}
+
+
+# Image source is a recorded retailer URL. Never accept arbitrary browser URLs or redirects.
+IMAGE_HOSTS = {
+    "dm.emea.cms.aldi.cx",
+    "denner.imgix.net",
+    "imgproxy-retcat.assets.schwarz",
+    "image.migros.ch",
+    "www.coop.ch",
+    "www.ottos.ch",
+    "media.ottos.ch",
+    "api.ottos.ch",
+}
+
+
+@app.get("/api/image/{pk}")
+async def photo(pk: int):
+    with storage.db() as c:
+        r = c.execute("SELECT image FROM prices WHERE id=? AND source='web'", (pk,)).fetchone()
+    if not r or not r[0]:
+        return Response(status_code=404)
+    url = r[0]
+    if urlsplit(url).netloc not in IMAGE_HOSTS:
+        return Response(status_code=404)
+    path = DATA / "images" / hashlib.sha256(url.encode()).hexdigest()
+    path.parent.mkdir(exist_ok=True)
+    headers = {"Cache-Control": "private, max-age=86400"}
+    if path.exists():
+        return Response(
+            path.read_bytes(),
+            media_type="image/" + path.with_suffix(".format").read_text(),
+            headers=headers,
+        )
+    try:
+        async with image_gate, httpx.AsyncClient(timeout=9) as client:
+            async with client.stream("GET", url) as result:
+                result.raise_for_status()
+                data = bytearray()
+                async for chunk in result.aiter_bytes():
+                    data.extend(chunk)
+                    if len(data) > 3500000:
+                        raise ValueError()
+            with Image.open(io.BytesIO(data)) as im:
+                fmt = im.format.lower()
+                if fmt not in ("png", "webp", "jpeg", "avif", "gif"):
+                    raise ValueError()
+                im.verify()
+            path.with_suffix(".format").write_text(fmt)
+            path.write_bytes(data)
+            return Response(bytes(data), media_type="image/" + fmt, headers=headers)
+    except (ValueError, OSError, httpx.HTTPError, Image.DecompressionBombError):
+        return Response(status_code=404)
+
+
+if key:
+    app.mount("/", mcp_app)

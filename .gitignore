@@ -8,3 +8,7 @@ data/
 .ruff_cache/
 .env.*
 !.env.example
+*.sqlite*
+*.db*
+*.pem
+*.key
