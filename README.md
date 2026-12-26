@@ -89,6 +89,25 @@ sudo docker compose ps
 
 Die Quellen in [sources](sources) sind begrenzt und können sich ändern. Sie decken keine vollständigen Filialsortimente ab. Coop und Migros erhalten bei der Preissuche einzelne offene Artikelnamen, höchstens 24 Suchbegriffe je Lauf mit täglicher Rotation. Namen von Personen, private Notizen und Fotos werden nicht als Suchanfragen übermittelt. Auf Händlerseiten können regionale Bedingungen und abweichende Preise gelten.
 
+## Vor Ort oder liefern lassen
+
+Öffne **Lieferung**, gib deine vierstellige Liefer-PLZ ein und tippe auf **Vergleichen**. Rappen prüft die offenen Artikel der aktiven Liste. Du siehst den Preis vor Ort gemäss deinen Ladeneinstellungen, bei Bedarf zusätzlich den günstigsten vollständigen Einkauf in einer Filiale und die geschätzten Gesamtkosten je Lieferdienst. Jeder Online-Warenkorb umfasst genau einen Händler und eine Lieferung. Fehlende Artikel oder ein zu kleiner Warenwert führen zu einem Teilbetrag ohne Sparversprechen.
+
+- **Migros Online** (früher LeShop) liefert beim Gastabruf für die PLZ ein mögliches Zeitfenster und Lagerbestände. Rappen verwirft einen zurückgegebenen Ersatzort. Es wird kein Zeitfenster reserviert.
+- **Coop Supermarkt** liefert bei der öffentlichen Onlinesuche schweizweite Preise und die allgemeine Bestellbarkeit. Die genaue Adresse, Verfügbarkeit und Gebühren prüfst du im Shop. Coop-Katalogpreise dienen im Filialvergleich weiterhin als Näherung.
+- **ALDI SUISSE** bleibt im Filialvergleich. [ALDI NOW hat den Lieferdienst Ende August 2026 eingestellt](https://www.blick.ch/wirtschaft/aldi-schweiz-stoppt-lieferdienst-aldi-now-ende-august/z1vtbjx).
+
+| Geschätzte Lieferkosten in CHF | Mindestwert | Bis 159.99 | 160 bis 199.99 | Ab 200 | Zuschlag |
+| --- | ---: | ---: | ---: | ---: | --- |
+| [Migros](https://support.migros.ch/hc/de/articles/4407886873618-Lieferkostenrichtlinie) | 99.00 | 7.90 | 4.90 | 0 | 0, 1 oder 2 je nach Zeitfenster |
+| [Coop](https://www.coop.ch/de/promotionen/gratislieferung_ab_200.html) | 99.90 | 7.90 | 4.90 | 0 | 5 bei Lieferung am gleichen Tag |
+
+Tarifstand 26.12.2026. Die Coop-Stufen stützen sich auch auf [Schweiz.blog](https://www.schweiz.blog/coop-ch-vs-migros-online/). Tarife sind in [shipping.py](shipping.py) hinterlegt. In **Lieferfenster und Zusatzkosten** kannst du den tatsächlichen Zuschlag, einen gültigen Migros-Lieferpass, die befristete erste Gratislieferung oder weitere Kosten eintragen. Behältst du die Migros-Tiefkühlbox, kommen CHF 20 Depot dazu. Massgeblich ist der Shop beim Abschluss.
+
+**Warenkorb prüfen** zeigt die vorgeschlagenen Packungen mit Produktlinks. Vergleiche Sorten, Frisch- oder Tiefkühlware, geschätzte Gewichte und Aktionen. Wähle andere Treffer oder ergänze Packungen. Die Einkaufsliste bleibt unverändert. Ein neuer Preisabruf setzt die Auswahl zurück. Du kannst die Liste kopieren oder den [optionalen Warenkorbhelfer](docs/Warenkorb.md) verwenden. Migros benötigt deine Freigabe je Artikel, Coop wird manuell befüllt. Rappen speichert keine Shop-Anmeldedaten und löst keine Bestellung aus.
+
+Der Liefervergleich sendet bis zu 40 unterschiedliche Suchbegriffe an beide Händler und die PLZ an Migros. Der Haushalt teilt sich die gespeicherte PLZ und die Einstellung für automatische Abrufe. Diese sind standardmässig aus. Nach Aktivierung prüft der Hintergrunddienst ungefähr alle 15 Minuten, ob Preise für die aktive Liste fehlen oder veraltet sind. Online-Ergebnisse gelten maximal drei Stunden, längstens bis Tageswechsel oder Ablauf des geprüften Lieferfensters. **Neu abrufen** ist auf einen Abruf je Angebotssuche in fünf Minuten begrenzt. Der Zwischenspeicher für Lieferpreise ist von der Filialhistorie getrennt.
+
 ## Orbit, Dokumente und Chat
 
 Wähle **Orbit verbinden** und erteile den Lesezugriff auf die gewünschten Bereiche. Die App nutzt OAuth mit PKCE und den MCP-Endpunkt von Orbit. Sie synchronisiert die offenen Artikel ungefähr alle 15 Minuten. Häkchen in Rappen beeinflussen Orbit nicht. Die Variable `ORBIT_LIST_ID` begrenzt den Abruf optional auf eine Liste. Ohne sie gelten alle aktiven Listen der freigegebenen Bereiche. Die Freigabe lässt sich auch in Orbit widerrufen.
@@ -122,6 +141,7 @@ Bei einem lokalen Client mit stdio auf dem Docker-Host kann die Konfiguration wi
 | --- | --- |
 | `sync_orbit` | Offene Artikel mit eigener Orbit-Freigabe einlesen |
 | `shopping_plan` | Liste planen, z. B. mit `{"shopping_list":"orbit","max_shops":2}`. Alternativ direkt `items` übergeben |
+| `delivery_comparison` | Offene Artikel vor Ort und geliefert, z. B. `{"postcode":"5013","shopping_list":"orbit","live":true}`. Alternativ `items` übergeben. Ohne `live` nur gespeicherte Angebote. Zuschläge in Rappen, z. B. `"migros_slot":100` oder `"coop_slot":500` |
 | `price_comparison` | Aktuelle Angebote je Laden. `live: true` ergänzt die Online-Suche |
 | `price_history` | Historische Bestpreise und Durchschnitt nach Laden |
 | `price_sources` | Abdeckungs- und Abrufstatus |

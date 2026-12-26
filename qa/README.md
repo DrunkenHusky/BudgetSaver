@@ -33,3 +33,15 @@ Für einen Test mit den eigenen **öffentlichen Shopdaten** eine aktuelle Datenb
 - Mit `--enter` werden alle Positionen einzeln eingegeben, andernfalls wird die Liste vorbereitet. Der Test rechnet mit den gelieferten Alternativen alle Ladenkombinationen nach, prüft Packungen und kontrolliert alle 30 Häkchen auf dem Server. Zusätzlich testet er Doppeltippen, einen abgebrochenen Speichervorgang, die beiden Anmeldemodi und die Abmeldung.
 - `result.json` enthält die Zeiten bis zum nächsten Bild nach einer sichtbaren Zustandsänderung ab dem Klickereignis. Das ist eine Näherung für visuelles Feedback. Die Zeit bis zur Bestätigung des Schreibvorgangs ist getrennt davon. `ready_ms` misst bis der Test alle 30 Zeilen nach einem erneuten Laden findet. Ergebnisse sind von der Auslastung des Rechners abhängig.
 - `--root` kann auf einen älteren Checkout zeigen. Mit `--probe` protokolliert der Test bekannte Probleme der alten Version. Für eine Erfolgskontrolle die Option weglassen.
+
+## Lieferung für 5013
+
+```sh
+.venv/bin/python qa/delivery_touch.py --out /tmp/lieferung
+.venv/bin/python qa/delivery_touch.py --width 412 --out /tmp/lieferung-breit
+.venv/bin/python qa/test_cart_helper.py
+```
+
+Der Test startet mit dem Familienkorb und der PLZ **5013 Niedergösgen**. Er prüft ungültige Eingaben, Treffer bei beiden Shops, Zeitfenstergebühren, Lieferpass, Produktauswahl, Mengenänderung, Zwischenablage und die automatische Aktualisierung. Die Daten sind standardmässig synthetisch. Für einen Lauf mit vorhandenen Katalogen ergänze `--prices data/rappen.db --snapshot /pfad/zu/angeboten`. Der Ordner enthält je eine aktuelle `migros.json` und `coop.json` mit dem Ergebnis von `sources.delivery.fetch` für 5013 und die 30 Artikelnamen. Der Liefervergleichstest verwendet die Bildschirmgrössen und Touch-Eingaben oben ohne CPU- oder Netzdrosselung.
+
+Der separate Helfertest simuliert die Produktseiten in Chromium auf Mobilgerät und Desktop. Er kontrolliert auch Preis- und PLZ-Abweichungen, Abbruch, Neuladen und unklare Mengen. Er benötigt keine Händlerkonten und führt keine Bestellung aus.

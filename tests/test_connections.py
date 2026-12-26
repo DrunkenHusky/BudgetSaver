@@ -83,6 +83,7 @@ async def test_stdio_tools_and_comparison(tmp_path):
         assert set(tools) >= {
             "price_comparison",
             "shopping_plan",
+            "delivery_comparison",
             "price_history",
             "price_sources",
             "sync_orbit",
@@ -99,6 +100,9 @@ async def test_stdio_tools_and_comparison(tmp_path):
         data = await call(session, "shopping_plan", items=[MILK, {"name": "Butter"}], max_shops=1)
         assert (data["list"], data["requested"], data["count"], data["total"]) == ("input", 2, 1, 340)
         assert data["amounts"] == "Rappen" and data["groups"][0]["shop"] == "aldi"
+        data = await call(session, "delivery_comparison", postcode="5013", items=[MILK])
+        assert data["postcode"] == "5013" and data["local"]["total"] == 340
+        assert [q["status"] for q in data["online"].values()] == ["empty", "empty"]
         assert (await call(session, "shopping_plan", shopping_list="sample"))["list"] == "sample"
         assert len((await call(session, "price_sources"))["shops"]) == len(config.SHOPS)
         assert "error" in await call(session, "sync_orbit")

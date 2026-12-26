@@ -72,6 +72,8 @@ def init():
             INSERT INTO web_products VALUES(NEW.shop, NEW.name, NEW.quantity, NEW.unit,
                                             NEW.url, ifnull(NEW.condition,'')) ON CONFLICT DO NOTHING;
         END;
+        CREATE TABLE IF NOT EXISTS delivery_cache (
+            key TEXT PRIMARY KEY, stamp TEXT NOT NULL, products TEXT NOT NULL, error TEXT);
         CREATE TABLE IF NOT EXISTS runs (shop TEXT PRIMARY KEY, attempted TEXT, success TEXT, count INTEGER,error TEXT);
         """)
         # Backfill only product identities on upgrade. Prices and dates always come from the live rows.
