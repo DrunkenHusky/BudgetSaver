@@ -15,7 +15,8 @@ const pageNames = {
   list: ['shopping-basket', 'Einkauf'],
   delivery: ['shopping-cart', 'Lieferung'],
   sales: ['tags', 'Aktionen'],
-  history: ['chart-no-axes-combined', 'Preisverlauf'],
+  coach: ['piggy-bank', 'Coach'],
+  history: ['chart-no-axes-combined', 'Verlauf'],
   docs: ['receipt-text', 'Belege'],
 }
 const titles = { sample: 'Wocheneinkauf', own: 'Meine Liste', orbit: 'Orbit-Liste' }
@@ -170,6 +171,7 @@ async function pollRefresh() {
   if (
     modal.open ||
     (page === 'delivery' && document.querySelector('#deliveryForm')) ||
+    page === 'coach' ||
     (page === 'docs' && document.querySelector('#upload [name=file]')?.files?.length) ||
     ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)
   ) {
@@ -224,6 +226,7 @@ function render() {
   else deliveryView.stop()
   if (page === 'sales') salesPage()
   if (page === 'history') historyPage()
+  if (page === 'coach') coachView.render().catch((err) => toast(err.message))
   if (page === 'docs') documentsPage()
 }
 function latest() {
@@ -296,7 +299,7 @@ function entry(r, inTrip = false) {
     alt = r.alternatives[0]
   return `<div class="entry ${r.done ? 'done' : ''}"><button data-do="tick:${r.id}" role="checkbox" aria-checked="${!!r.done}" aria-label="${e(r.name)} abhaken" class="tick ${r.done ? 'checked' : ''}">${r.done ? ic('check') : ''}</button>
  <button class="entrybody" data-do="detail:${r.id}">${thumb(o || alt, r.name)}
- <span><span class="item-name">${e(r.name)}</span><small>${qty(r)}${inTrip && o ? ` · ${o.packs} × ${qty(o)}<br>${e(o.name)}` : !o ? (alt ? ' · Weitere Läden' : r.past ? ' · Historisch ' + money(r.past.total) : ' · Ohne Preis') : ''}</small></span>
+ <span><span class="item-name">${e(r.name)}</span><small>${qty(r)}${o?.match === 'Sparregel' ? ' · Sparregel' : ''}${inTrip && o ? ` · ${o.packs} × ${qty(o)}<br>${e(o.name)}` : !o ? (alt ? ' · Weitere Läden' : r.past ? ' · Historisch ' + money(r.past.total) : ' · Ohne Preis') : ''}</small></span>
  ${inTrip ? '' : o ? shop(o.shop) : '<span></span>'}
  <span class="money">${money(o?.total)}${o?.promo ? '<br>' + promo(o) : ''}</span>${ic('chevron-right', 'next')}</button></div>`
 }
@@ -781,7 +784,7 @@ function documentsPage() {
  <p class="small">Max. 12 MB · bis zu 8 PDF-Seiten · ${D.ai ? 'OCR und lokale KI' : 'Lokale Texterkennung (OCR)'}</p></div>
  ${submit('Datei auslesen', 'scan-text')}${btn('manual', 'pencil-line', 'Von Hand erfassen')}</form>
  ${note('Die Datei wird auf dem Rappen-Server ausgewertet und nicht archiviert. Bitte Zahlungsdaten und Kundennummern vorher abdecken.')}</section>
- <section class="card pad"><h2>Gespeicherte Importe</h2>
+ <section class="card pad"><div class="spread wrap"><h2>Gespeicherte Importe</h2>${btn('nav:coach', 'piggy-bank', 'Coach', 'soft')}</div>
  ${D.imports.length ? D.imports.map((b) => `<button class="logo-row" data-do="import:${b.id}">${logo(b.shop)}<span class="grow"><b>${label(b.shop)} · ${b.kind === 'receipt' ? 'Kassenbon' : 'Prospekt'}</b><small>${date(b.observed)} · ${b.count} Artikel</small></span>${ic('chevron-right')}</button>`).join('') : empty('Noch keine Importe', 'Bestätigte Artikel erscheinen hier.')}</section></div>`
   submitOnce($('#upload'), async (ev) => {
     const form = ev.target,
@@ -835,9 +838,10 @@ function review(data = {}) {
       valid_to: f.end?.value,
       items,
     })
+    if (kind === 'receipt') coachView.setMonth(f.observed.value.slice(0, 7))
     modal.close()
     await reload()
-    toast('Preise gespeichert.')
+    toast(kind === 'receipt' ? 'Bon gespeichert. Spartipps findest du im Coach.' : 'Preise gespeichert.')
   })
 }
 async function showImport(id) {

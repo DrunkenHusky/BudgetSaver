@@ -54,3 +54,12 @@ Der separate Helfertest simuliert die Produktseiten in Chromium auf Mobilgerät 
 ```
 
 Die echte Web-App verwendet einen lokalen HTTP-Testdienst mit synthetischen Chat- und Embedding-Antworten. Geprüft werden unter anderem «Gschwellti» als Kartoffeln, Modellwechsel, Aufpreisgrenze, Ausschlüsse, Merken und Vergessen. Das ist ein Schnittstellen- und Bedienungstest. Trefferqualität, Laufzeit und Preis eines konkreten externen Modells sind separat zu beurteilen.
+
+## Einkaufscoach
+
+```sh
+.venv/bin/python qa/coach_touch.py --out /tmp/rappen-coach
+.venv/bin/python qa/coach_touch.py --width 412 --out /tmp/rappen-coach-breit
+```
+
+Der Touch-Test erfasst synthetische Kassenbons in der App und prüft den Monatswechsel, eine Saisonwarnung, die Budgetziele sowie eine Sparregel bei Coop. Der gleiche Einkaufsplan muss vor der Regel CHF 6.00, mit der Regel CHF 3.00 und nach dem Entfernen wieder CHF 6.00 kosten. Netzwerkzugriffe ausserhalb des Testservers sind deaktiviert.

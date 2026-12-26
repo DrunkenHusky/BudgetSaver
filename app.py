@@ -20,6 +20,7 @@ from PIL import Image
 
 import ai_provider
 import auth
+import coach
 import crawler
 import delivery
 import documents
@@ -257,6 +258,35 @@ def remove_item(pk: int):
     return {"ok": True}
 
 
+@app.get("/api/coach")
+def analyse(month: str | None = None):
+    try:
+        return coach.report(month)
+    except ValueError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+@app.put("/api/coach/goals")
+def set_goals(data: coach.Goals):
+    storage.save("coach_goals", data.model_dump())
+    return {"ok": True}
+
+
+@app.post("/api/coach/rules")
+def save_rule(data: coach.Rule):
+    try:
+        coach.accept(data)
+    except ValueError as err:
+        raise HTTPException(409, str(err)) from None
+    return {"ok": True}
+
+
+@app.delete("/api/coach/rules/{rule_id}")
+def remove_rule(rule_id: int):
+    coach.savings.forget(rule_id)
+    return {"ok": True}
+
+
 @app.get("/api/household")
 def household_settings():
     provider = ai_provider.config()
@@ -439,6 +469,7 @@ def positions(pk: int):
 @app.delete("/api/imports/{pk}")
 def delete_import(pk: int):
     with storage.db() as c:
+        c.execute("DELETE FROM coach_rules WHERE id IN (SELECT id FROM prices WHERE batch=?)", (pk,))
         c.execute("DELETE FROM prices WHERE batch=?", (pk,))
         c.execute("DELETE FROM imports WHERE id=?", (pk,))
     return {"ok": True}

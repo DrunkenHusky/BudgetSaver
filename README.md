@@ -68,6 +68,13 @@ sudo docker compose up -d
 sudo docker compose ps
 ```
 
+## Einkaufscoach
+
+1. Unter **Belege** einen Kassenbon hochladen. Korrigiere die erkannten Zeilen vor dem Speichern. Für zwei Packungen Milch zu je CHF 1.50 erfasst du zusammen 2 l und CHF 3.00, sofern jede Packung einen Liter enthält.
+2. Unter **Coach** einen Monat auswählen und auf Wunsch Gesamtbudget und Kategorieziele in CHF setzen. Der Coach berücksichtigt bestätigte Bons, kennzeichnet mögliche doppelte Importe und berechnet Ausgaben nach Laden und Kategorie. Ein Betrag unter dem Ziel kann auch auf fehlende Belege oder Vorräte zurückgehen.
+3. **Sparregel speichern** übernimmt einen konkreten Produktwechsel für den nächsten Einkauf. Die Regel prüft die aktuelle Packungsmenge und den Preis erneut. Sie lässt sich im Coach löschen.
+4. Die [Berechnungen und Schweizer Quellen](docs/Einkaufscoach.md) sowie der [Ernte- und Lagerkalender](docs/Saison.md) erklären die einzelnen Hinweise. Der Coach funktioniert ohne KI-Zugang. Eigene Belege werden dafür lokal ausgewertet.
+
 ## Produktsuche und Haushaltsprofil
 
 Unter **Einstellungen → Produktsuche & Haushalt** kannst du Bio-Produkte, Schweizer Herkunft, Eigenmarken oder konkrete Marken bevorzugen. Ausschlüsse prüfen den Produkttitel. Prüfe Zutaten und Allergene immer auf der Packung. **Merken** im Preisvergleich speichert deine Auswahl. Auf Wunsch lernt die App zusätzlich aus bestätigten Kassenbons der letzten 90 Tage. Das [Haushaltsprofil](docs/Haushalt.md) bleibt lokal und gilt für alle Konten.
@@ -154,6 +161,7 @@ Bei einem lokalen Client mit stdio auf dem Docker-Host kann die Konfiguration wi
 | `shopping_plan` | Liste planen, z. B. mit `{"shopping_list":"orbit","max_shops":2}`. Alternativ direkt `items` übergeben |
 | `delivery_comparison` | Offene Artikel vor Ort und geliefert, z. B. `{"postcode":"5013","shopping_list":"orbit","live":true}`. Alternativ `items` übergeben. Ohne `live` nur gespeicherte Angebote. Zuschläge in Rappen, z. B. `"migros_slot":100` oder `"coop_slot":500` |
 | `price_comparison` | Aktuelle Angebote je Laden. `live: true` ergänzt die Online-Suche |
+| `shopping_coach` | Ausgaben, Ziele, gleiche Läden, saisonale Alternativen und Sparregeln. Optional `{"month":"2026-12"}`. Liefert bis zu 20 Tipps, keine Änderungen |
 | `price_history` | Historische Bestpreise und Durchschnitt nach Laden |
 | `price_sources` | Abdeckungs- und Abrufstatus |
 | `refresh_prices` | Die Preisquellen aktualisieren |

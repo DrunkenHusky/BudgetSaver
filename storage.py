@@ -72,6 +72,8 @@ def init():
             INSERT INTO web_products VALUES(NEW.shop, NEW.name, NEW.quantity, NEW.unit,
                                             NEW.url, ifnull(NEW.condition,'')) ON CONFLICT DO NOTHING;
         END;
+        CREATE TABLE IF NOT EXISTS coach_rules (
+            id INTEGER PRIMARY KEY, target TEXT NOT NULL, ceiling INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS semantic_cache (
             k TEXT PRIMARY KEY, v BLOB NOT NULL, expires INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS delivery_cache (
