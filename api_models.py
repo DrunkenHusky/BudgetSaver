@@ -67,3 +67,9 @@ class ForgetSelection(BaseModel):
 class Resolve(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     query: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class ModelCheck(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    model: str = Field(max_length=200)
+    confirm: Literal[True]

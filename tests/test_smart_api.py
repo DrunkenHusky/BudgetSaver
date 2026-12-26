@@ -26,6 +26,8 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ORIGIN", ORIGIN)
     monkeypatch.setenv("RAPPEN_AUTO", "0")
     monkeypatch.delenv("RAPPEN_MCP_TOKEN", raising=False)
+    monkeypatch.setenv("AI_PROVIDER", "openai")
+    monkeypatch.setenv("AI_AUTH_MODE", "auto")
     monkeypatch.setenv("AI_BASE_URL", "https://example.com/v1")
     monkeypatch.setenv("AI_API_KEY", "test-private-value")
     monkeypatch.setenv("AI_MODEL", "a")
@@ -104,8 +106,7 @@ def test_provider_opt_in_and_household(home):
     assert c.get("/api/state").json()["plan"]["total"] == 200
     assert c.get("/api/search", params={"q": "Kartoffeln"}).json()["total"] == 1
     assert (
-        c.post("/api/household/remember", json={"query": TERM, "product_id": target["id"]}).status_code
-        == 400
+        c.post("/api/household/remember", json={"query": TERM, "product_id": target["id"]}).status_code == 400
     )
     assert c.post("/api/household/forget", json={}).status_code == 422
     assert c.post("/api/household/forget", json={"query": TERM}).is_success
@@ -149,3 +150,69 @@ def test_eligibility_shared_across_chat_and_delivery(home, monkeypatch):
     result = mcp_server.delivery_comparison("5013", shopping_list="orbit")
     assert not result["local"]["count"] and all(not x["count"] for x in result["online"].values())
     assert len(calls) == 4
+
+
+def test_diagnostic_sends_only_fixed_payload(home, monkeypatch):
+    client, calls = home
+    url = "/api/household/test-model"
+    assert client.post(url, json={"model": "a"}).status_code == 422
+    assert client.post(url, json={"model": "a", "confirm": True, "query": "Privat"}).status_code == 422
+    assert not calls
+
+    def synthetic(model, system, payload):
+        calls.append((model, payload))
+        return {"ok": True}
+
+    monkeypatch.setattr(ai_provider, "chat", synthetic)
+    assert client.post(url, json={"model": "b", "confirm": True}).json() == {"model": "b"}
+    assert calls == [("b", {"test": "API"})]
+    assert not household.load().enabled
+    client.post("/api/logout")
+    assert client.post(url, json={"model": "a", "confirm": True}).status_code == 401
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("change", ["legacy", "provider", "url"])
+def test_consent_does_not_follow_new_destinations(home, monkeypatch, change):
+    c, calls = home
+    prefs = {"enabled": True, "swiss": True}
+    if change == "legacy":
+        storage.save("household_profile", prefs)
+    else:
+        assert c.put("/api/household", json=prefs).is_success
+        if change == "url":
+            monkeypatch.setenv("AI_BASE_URL", "https://example.com/team-b/v1")
+        else:
+            monkeypatch.setenv("AI_PROVIDER", "anthropic")
+    info = c.get("/api/household").json()
+    assert info["provider"]["needs_consent"]
+    assert info["profile"]["swiss"] and not info["profile"]["enabled"]
+    assert "_ai_destination" not in info["profile"]
+    assert c.post("/api/resolve", json={}).json()["status"] == "off"
+    assert not calls
+    assert c.put("/api/household", json=prefs).is_success
+    assert not c.get("/api/household").json()["provider"]["needs_consent"]
+    assert c.post("/api/resolve", json={}).json()["status"] == "ready"
+
+
+def test_recovered_connection_releases_only_tested_model(home, monkeypatch):
+    c, calls = home
+    url = "/api/household/test-model"
+    original = ai_provider.chat
+
+    def broken(*args):
+        raise ai_provider.ProviderError("Dienst nicht erreichbar")
+
+    def recovered(model, system, payload):
+        return {"ok": True} if payload == {"test": "API"} else original(model, system, payload)
+
+    monkeypatch.setattr(ai_provider, "chat", broken)
+    assert c.put("/api/household", json={"enabled": True}).is_success
+    assert c.post("/api/resolve", json={}).json()["status"] == "fallback"
+    assert c.post(url, json={"model": "a", "confirm": True}).status_code == 400
+    monkeypatch.setattr(ai_provider, "chat", recovered)
+    assert c.post(url, json={"model": "b", "confirm": True}).is_success
+    assert c.post("/api/resolve", json={}).json()["status"] == "fallback"
+    assert not calls
+    assert c.post(url, json={"model": "a", "confirm": True}).is_success
+    assert c.post("/api/resolve", json={}).json()["status"] == "ready"

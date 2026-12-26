@@ -333,11 +333,13 @@ function rows() {
 // A saved list is processed in the background. Typing never triggers a paid request.
 let smartKey = '',
   smartNotice = '',
+  smartReprice = false,
   smartSeq = 0
 function autoResolve() {
   if (!D.smart.enabled) {
     smartKey = ''
     smartNotice = ''
+    smartReprice = false
     smartSeq++
     return
   }
@@ -364,7 +366,15 @@ function autoResolve() {
           (info.embedded ? ' · mit Ähnlichkeitssuche' : '') +
           (names.length > 40 ? ' · maximal 40' : ''),
       )
-      if (page !== 'list' || trip || info.status === 'cached') return
+      // A result can arrive while a different view is open. Reprice on return
+      // without resetting that view or losing edits in progress.
+      if (page !== 'list' || trip) {
+        smartKey = ''
+        smartReprice = true
+        return
+      }
+      if (info.status === 'cached' && !smartReprice) return
+      smartReprice = false
       const item = $('#detailRow')
       await reload()
       const row = item && rowById(item.dataset.row)
@@ -999,6 +1009,7 @@ async function act(el) {
     }
     case 'smartRefresh':
       smartKey = ''
+      smartReprice = true
       autoResolve()
       break
     case 'settings':
@@ -1033,6 +1044,7 @@ async function act(el) {
     case 'trip':
       trip = !trip
       renderList()
+      if (!trip) autoResolve()
       window.scrollTo(0, 0)
       break
     case 'add':

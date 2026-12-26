@@ -47,6 +47,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DATA", tmp_path)
     for module in (semantic, prices, household, storage):
         monkeypatch.setattr(module, "today", lambda: DAY)
+    monkeypatch.setenv("AI_PROVIDER", "openai")
+    monkeypatch.setenv("AI_AUTH_MODE", "auto")
     monkeypatch.setenv("AI_BASE_URL", "https://provider.example/v1")
     monkeypatch.setenv("AI_API_KEY", "test-only")
     monkeypatch.setenv("AI_MODELS", "alpha,beta")
@@ -121,6 +123,8 @@ def test_opt_out_and_model_and_provider_cache_isolation(monkeypatch):
     monkeypatch.setenv("AI_EMBED_MODEL", "other-embeddings")
     assert semantic.resolve(terms, offers)["status"] == "ready"
     monkeypatch.setenv("AI_BASE_URL", "https://other.example/v1")
+    assert semantic.resolve(terms, offers)["status"] == "off"
+    household.save(household.Profile(enabled=True, model="beta"))
     assert semantic.resolve(terms, offers)["status"] == "ready"
     assert ai_provider.chat.call_count == 5 and ai_provider.embed.call_count == 3
     monkeypatch.delenv("AI_API_KEY")

@@ -49,6 +49,15 @@ def _identity(cfg, model):
     return _hash("search-v1", cfg["namespace"], model, cfg["embedding_model"])
 
 
+def check_model(model):
+    """Resume the tested model immediately after the user fixes a connection error."""
+    checked = ai_provider.check_model(model)
+    cooldown = _hash("pause", _identity(ai_provider.config(), checked))
+    with storage.db() as db:
+        db.execute("DELETE FROM semantic_cache WHERE k=?", (cooldown,))
+    return checked
+
+
 def _read(keys):
     if not keys:
         return {}
@@ -147,7 +156,7 @@ def _search_terms(queries, titles, model):
         raise ValueError("Invalid terms")
     return {
         q: t.strip()
-        for q, t in zip(missing, data)
+        for q, t in zip(missing, data, strict=True)
         if isinstance(t, str)
         and re.fullmatch(r"[a-zA-ZäöüéèàÄÖÜß][a-zA-ZäöüéèàÄÖÜß -]{1,43}", t)
         and len(t.split()) <= 4
@@ -197,15 +206,17 @@ def _shortlists(terms, titles, aliases, cfg, active):
     except (ai_provider.ProviderError, ValueError, OverflowError):
         return {q: names[:10] for q, names in pools.items()}, False
     public = [n for n in selected if n in titles]
+    # Each vector participates in many comparisons. Compute its length only once.
+    lengths = {name: math.sqrt(math.sumprod(v, v)) for name, v in vectors.items()}
     for q in pools:
         # Compare across terms too. This can retrieve products with no literal tokens in common.
         query = vectors[q]
 
-        def cosine(name):
+        def cosine(name, query=query, length=lengths[q]):
             other = vectors[name]
             if len(other) != len(query):
                 return -1
-            denom = math.sqrt(math.sumprod(other, other) * math.sumprod(query, query))
+            denom = lengths[name] * length
             return math.sumprod(query, other) / denom if denom else -1
 
         neighbors = sorted(public, key=cosine, reverse=True)[:7]

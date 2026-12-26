@@ -1,6 +1,7 @@
-"""Exercise the real household UI, local catalogue and API with an isolated HTTP AI fixture.
+"""Test the real household UI and API with isolated OpenAI and Anthropic HTTP fixtures.
 
 Run from the project root with .venv/bin/python qa/smart_touch.py --out /tmp/rappen-smart
+Use --provider openai, anthropic or gateway to select one test configuration.
 """
 
 import argparse
@@ -22,6 +23,7 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = "127.0.0.1"
+PROVIDERS = ("openai", "anthropic", "gateway")
 QUERY = "Gschwellti"
 BASIC = "Kartoffeln festkochend"
 BIO = "Bio Kartoffeln Erdhof"
@@ -30,29 +32,51 @@ CATALOGUE = {BASIC: ("coop", 2.00), BIO: ("migros", 2.30), OTHER: ("aldi", 1.00)
 
 
 class Provider(BaseHTTPRequestHandler):
-    """Speak the OpenAI JSON protocol, checking exactly which data leaves the application."""
+    """Check wire format and which catalogue data leaves the application."""
 
     def log_message(self, *_):
         pass
 
     def reply(self, body):
         model = body["model"]
-        if self.path == "/v1/embeddings":
-            assert model == "test-v" and set(body) == {"input", "model"}
-            assert set(body["input"]) == {QUERY, *CATALOGUE}
-            self.server.calls.append(("embeddings", model))
-            return {
-                "data": [
-                    {"index": i, "embedding": [0, 1] if name == OTHER else [1, 0]}
-                    for i, name in reversed(list(enumerate(body["input"])))
-                ]
-            }
-        assert self.path == "/v1/chat/completions" and model in {"test-a", "test-b"}
-        assert set(body) == {"model", "messages"}
-        system, user = body["messages"]
-        assert system["role"] == "system" and user["role"] == "user"
+        native = self.server.protocol == "anthropic"
+        if native:
+            if self.server.gateway:
+                assert self.path == "/team/claude/v1/messages"
+                assert self.headers.get("Authorization") == "Bearer " + self.server.api_key
+                assert "x-api-key" not in self.headers
+            else:
+                assert self.path == "/v1/messages"
+                assert self.headers.get("x-api-key") == self.server.api_key
+                assert "Authorization" not in self.headers
+            assert self.headers.get("anthropic-version") == "2023-06-01"
+            assert set(body) == {"model", "max_tokens", "system", "messages"}
+            assert type(body["max_tokens"]) is int and body["max_tokens"] > 0
+            assert isinstance(body["system"], str) and body["system"].strip()
+            (user,) = body["messages"]
+        else:
+            assert self.headers.get("Authorization") == "Bearer " + self.server.api_key
+            assert "x-api-key" not in self.headers
+            if self.path == "/v1/embeddings":
+                assert model == "test-v" and set(body) == {"input", "model"}
+                assert set(body["input"]) == {QUERY, *CATALOGUE}
+                self.server.calls.append(("embeddings", model))
+                return {
+                    "data": [
+                        {"index": i, "embedding": [0, 1] if name == OTHER else [1, 0]}
+                        for i, name in reversed(list(enumerate(body["input"])))
+                    ]
+                }
+            assert self.path == "/v1/chat/completions"
+            assert set(body) == {"model", "messages"}
+            system, user = body["messages"]
+            assert system["role"] == "system" and system["content"]
+        assert model in {"test-a", "test-b"} and user["role"] == "user"
         payload = json.loads(user["content"])
-        if "queries" in payload:
+        if payload == {"test": "API"}:
+            self.server.calls.append(("check", model))
+            result = {"ok": True}
+        elif "queries" in payload:
             assert payload == {"queries": [QUERY]}
             result = {"terms": ["Kartoffeln"]}
             self.server.calls.append(("alias", model))
@@ -72,11 +96,22 @@ class Provider(BaseHTTPRequestHandler):
                 ]
             }
             self.server.calls.append(("classify", model))
-        return {"choices": [{"message": {"role": "assistant", "content": json.dumps(result)}}]}
+        content = json.dumps(result)
+        if native:
+            return {
+                "id": "msg_fixture",
+                "type": "message",
+                "role": "assistant",
+                "model": model,
+                "content": [{"type": "text", "text": content}],
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": {"input_tokens": 32, "output_tokens": 8},
+            }
+        return {"choices": [{"message": {"role": "assistant", "content": content}}]}
 
     def do_POST(self):
         try:
-            assert "Authorization" not in self.headers
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             assert "Privatbon" not in str(body) and "Profilmarke" not in str(body)
             data = json.dumps(self.reply(body)).encode()
@@ -134,6 +169,7 @@ def serve():
 def exercise(base, setup, provider, out, width):
     out.mkdir(parents=True, exist_ok=True)
     errors = provider.errors
+    embeddings = provider.protocol == "openai"
     height = round(width * 2340 / 1080)
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
@@ -153,13 +189,30 @@ def exercise(base, setup, provider, out, width):
             service_workers="block",
         )
 
-        def route(request):
-            if request.request.url.startswith(base + "/"):
-                return request.continue_()
-            errors.append("Unexpected external browser request")
-            request.abort()
+        interrupted = False
 
-        ctx.route("**/*", route)
+        def check_response(route):
+            nonlocal interrupted
+            if not route.request.url.startswith(base + "/"):
+                errors.append("Unexpected external browser request")
+                return route.abort()
+            # Inspect the actual server response before Chromium discards its network body.
+            response = route.fetch(max_redirects=0)
+            if (
+                provider.api_key in response.url
+                or provider.api_key in str(response.headers)
+                or provider.api_key.encode() in response.body()
+            ):
+                errors.append("Provider key exposed in a browser response")
+                return route.abort()
+            if provider.gateway and not interrupted and route.request.url.endswith("/api/resolve"):
+                # The user enters shopping mode while the first provider reply is in flight.
+                interrupted = True
+                touch("trip")
+                expect(p.locator(".trip-totals")).to_be_visible()
+            route.fulfill(response=response)
+
+        ctx.route("**/*", check_response)
         p = ctx.new_page()
         p.set_default_timeout(8000)
         p.on("pageerror", lambda exc: errors.append(str(exc)))
@@ -199,7 +252,7 @@ def exercise(base, setup, provider, out, width):
                 assert result.value.ok and result.value.json() == {
                     "status": "ready",
                     "count": 1,
-                    "embedded": True,
+                    "embedded": embeddings,
                 }
 
         def best(name):
@@ -217,18 +270,34 @@ def exercise(base, setup, provider, out, width):
             p.locator("#login button").tap()
             expect(entry).to_contain_text(QUERY)
             assert row()["best"] is None
+            public = get("household")["provider"]
+            assert public["configured"] and public["models"] == ["test-a", "test-b"]
+            assert public["provider"] == provider.protocol
+            assert public["auth_mode"] == ("bearer" if embeddings or provider.gateway else "x-api-key")
+            assert public["embedding_model"] == ("test-v" if embeddings else "")
             shot("before")
             profile()
             expect(p.locator("#hhEnabled")).not_to_be_checked()
             expect(p.locator("#hhPremium")).to_have_value("25")
+            assert not provider.calls
+            p.locator("#hhApi summary").tap()
+            p.locator("#hhModel").select_option("test-b")
+            p.locator("#hhTest").tap()
+            expect(p.locator("#hhResult")).to_contain_text("test-b hat den Test erfolgreich beantwortet")
+            assert not get("state")["smart"]["enabled"]
+            shot("connection")
+            p.locator("#hhApi summary").tap()
             p.locator("#hhEnabled").tap()
             p.locator("#hhModel").select_option("test-a")
             shot("provider")
             p.locator("#hhLearn").tap()
             p.locator("#hhBrands").fill("Profilmarke")
             shot("profile")
-            assert not provider.calls
+            assert provider.calls == [("check", "test-b")]
             save(resolve=True)
+            if provider.gateway:
+                expect(p.locator(".trip-totals")).to_be_visible()
+                touch("trip")
             item = best(BASIC)
             assert item["best"]["match"] == "KI-Zuordnung"
             bio_id = next(o["id"] for o in item["alternatives"] if o["name"] == BIO)
@@ -286,16 +355,28 @@ def exercise(base, setup, provider, out, width):
             assert row()["best"] is None
             assert not get("state")["smart"]["enabled"]
             assert not errors, errors
+            # Never inject the synthetic provider key into the page, even for the assertion.
+            assert provider.api_key not in p.content()
+            assert provider.api_key not in str(ctx.storage_state())
             assert provider.calls == [
+                ("check", "test-b"),
                 ("alias", "test-a"),
-                ("embeddings", "test-v"),
+                *([("embeddings", "test-v")] if embeddings else []),
                 ("classify", "test-a"),
                 ("alias", "test-b"),
                 ("classify", "test-b"),
             ], provider.calls
-            result = {"viewport": [width, height], "query": QUERY, "calls": provider.calls, "ok": True}
+            result = {
+                "provider": provider.protocol,
+                "gateway": provider.gateway,
+                "viewport": [width, height],
+                "query": QUERY,
+                "calls": provider.calls,
+                "ok": True,
+            }
             (out / "result.json").write_text(json.dumps(result, indent=2) + "\n")
             print("OK", result, flush=True)
+            return result
         except Exception:
             print(errors, provider.calls, flush=True)
             if not p.locator("#login").count():
@@ -305,12 +386,12 @@ def exercise(base, setup, provider, out, width):
             browser.close()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--width", type=int, default=360)
-    args = parser.parse_args()
+def run_provider(name, out, width):
     with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer((HOST, 0), Provider) as provider:
+        provider.gateway = name == "gateway"
+        provider.protocol = "anthropic" if provider.gateway else name
+        path = "/team/claude" if provider.gateway else "/v1"
+        provider.api_key = "fixture-" + secrets.token_urlsafe(24)
         provider.calls, provider.errors = [], []
         with socket.socket() as sock:
             sock.bind((HOST, 0))
@@ -328,8 +409,10 @@ def main():
             OLLAMA_MODEL="",
             QA_WEB_PORT=str(port),
             QA_AI_PORT=str(provider.server_port),
-            AI_BASE_URL=f"http://{HOST}:{provider.server_port}/v1",
-            AI_API_KEY="",
+            AI_BASE_URL=f"http://{HOST}:{provider.server_port}{path}",
+            AI_PROVIDER=provider.protocol,
+            AI_AUTH_MODE="bearer" if provider.gateway else "auto",
+            AI_API_KEY=provider.api_key,
             AI_MODEL="test-a",
             AI_MODELS="test-b",
             AI_EMBED_MODEL="test-v",
@@ -347,11 +430,24 @@ def main():
                     time.sleep(0.1)
             else:
                 raise RuntimeError("Test server timeout")
-            exercise(base, Path(tmp) / "setup-code", provider, args.out, args.width)
+            return exercise(base, Path(tmp) / "setup-code", provider, out, width)
         finally:
             provider.shutdown()
             server.terminate()
             server.wait(timeout=20)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--width", type=int, default=360)
+    parser.add_argument("--provider", choices=(*PROVIDERS, "all"), default="all")
+    args = parser.parse_args()
+    if args.provider != "all":
+        run_provider(args.provider, args.out, args.width)
+        return
+    results = [run_provider(name, args.out / name, args.width) for name in PROVIDERS]
+    (args.out / "result.json").write_text(json.dumps({"ok": True, "runs": results}, indent=2) + "\n")
 
 
 if __name__ == "__main__":
