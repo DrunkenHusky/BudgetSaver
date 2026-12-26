@@ -67,7 +67,8 @@ GROUPS = {
     "avocado": ["avocado", "avocados"],
     "zitrone": ["zitrone", "zitronen"],
     "orangen": ["orangen", "orange"],
-    "heidelbeeren": ["heidelbeeren", "blaubeeren"],
+    "heidelbeeren": ["heidelbeeren", "heidelbeere", "blaubeeren", "blaubeere"],
+    "himbeeren": ["himbeeren", "himbeere"],
     "birnen": ["birnen", "birne"],
     "trauben": ["trauben", "tafeltrauben"],
     "eier": ["ei", "eier", "freilandeier", "bodenhaltungseier", "frischeier"],
@@ -105,6 +106,8 @@ GROUPS = {
     "mehl": ["mehl", "weissmehl", "weizenmehl", "zopfmehl", "dinkelmehl", "halbweissmehl"],
     "kaffee": ["kaffee", "kaffeebohnen", "bohnenkaffee"],
     "zucker": ["zucker", "kristallzucker", "feinkristallzucker"],
+    "rahm": ["rahm", "vollrahm", "halbrahm"],
+    "salz": ["salz", "meersalz", "kochsalz", "speisesalz"],
     "kase": ["kase", "gruyere", "emmentaler", "gouda", "appenzeller", "tilsiter"],
     "mozzarella": ["mozzarella", "mozzarelline"],
     "lachs": [
@@ -122,9 +125,34 @@ REVERSE = {k: v for v, a in GROUPS.items() for k in a}
 NOT_FOOD = set(
     "tierbedarf nassfutter katzenfutter hundefutter leckerlis purina kuchenteig brotfertigmischung reibkasemischung ravioli saft smoothie chips sauce pizza glace suppe salat getrank kuchen schokolade purée puree bonbons eis schoko quetschie nektar riegel pulver dessert musli torte keks schoggi drink sirup konfiture brotaufstrich brei gewurz pesto gehackt getrocknet gefroren getrocknete getrockneter tiefgekuhlt fruchtsnack farmatura gerichte gehackte geraffelt streichcreme fladenbrot fruchtgummi schokoladen tagliatelle uberraschungs sonnenpflege body pflege lsf kosmetik lotion krautspezialitaten rotkraut".split()
 )
+FRESH = {
+    "bananen",
+    "apfel",
+    "tomaten",
+    "gurken",
+    "ruebli",
+    "kartoffeln",
+    "zucchini",
+    "orangen",
+    "birnen",
+    "zitrone",
+    "trauben",
+    "erdbeeren",
+    "zwiebeln",
+    "avocado",
+    "heidelbeeren",
+    "himbeeren",
+    "broccoli",
+    "peperoni",
+    "knoblauch",
+    "ananas",
+}
 FRUIT_EXCLUDE = set(
+    "seeds saatgut samen thunfisch salami gefullt limette auflauf kartoffeltaschen "
+    "proteinjoghurt proteinjogurt fruchtjoghurt milk joghurtalternative yoghurt milch limonade soda fanta panache brausetabletten waschmittel spulmittel shampoo duschgel kase bratwurst antipasti baguette brot gegrillt pasta lachsseite "
     "chirat joffy hugo party pops scheiben rondellen koscher blévita blevita hundesnack kuchenstuck rortli vide dampf gedampft flips dar vida mineralwasser wasser volvic milchbrei fruchtschnitten monaten monat jahren babybio hipp quetschbeutel cracker joghurt jogurt quark fruchtequark fruchtriegel fruchtchips zauberriegel gerieben gemusebanane platanos gummis mit stange sauer essig gewurzgurken essiggurken fix selber knusper rohschinken sauce frittes flocken nesseln apfelmark pommes wedges stock rosti gnocchi gratin salzig puree gewurz frier panade".split()
 )
+_MEAT_FLAVOUR = {"instant", "nudeln", "noodles", "bouillon", "bruhen", "bruhe", "gewurzmischungen"}
 PAIR_EXCLUDE = {
     "pouletbrust": "hauchdunn smoky aufschnitt hauchfein curry braten gerauchert charcuterie".split(),
     "linsen": "burger spaghetti penne fusilli nudeln dahl dal pasta mit eintopf crackers sticks".split(),
@@ -137,7 +165,56 @@ PAIR_EXCLUDE = {
     "joghurt": "dressing sauce".split(),
     "kaffee": "kapseln getrank kapsel".split(),
     "tomaten": "passiert geschalt pelati tomatenmark passierte geschalte gewurfelt dosen".split(),
-    "zucker": ["vanillin", "vanille"],
+    "zucker": ["vanillin", "vanille", "ohne", "weniger", "zuckerzusatz"],
+    "salz": [
+        "ohne",
+        "weniger",
+        "snack",
+        "popcorn",
+        "kartoffelsticks",
+        "karamell",
+        "peanuts",
+        "nuts",
+        "flips",
+        "waffeln",
+        "schokolade",
+        "geback",
+        "schinken",
+        "oliven",
+        "linsen",
+        "mit",
+    ],
+    "knoblauch": [
+        "sardellenfilets",
+        "raclettescheiben",
+        "gewurzspezialitat",
+        "oliven",
+        "feinkostsauce",
+        "gusto",
+    ],
+    "rahm": ["saurer", "sauer", "saucen", "kugeln", "saucenpulver", "ersatz", "spruhrahm"],
+    "kase": [
+        "snack",
+        "sticks",
+        "sandwich",
+        "blatterteig",
+        "bratwurst",
+        "platzli",
+        "vollmilch",
+        "antipasti",
+        "biber",
+    ],
+    "schinken": ["sandwich", "blatterteig", "baguette"],
+    "schokolade": ["dessertcreme", "muesli", "dreikonigskuchen", "waffeln"],
+    "huhn": _MEAT_FLAVOUR,
+    "fleisch": _MEAT_FLAVOUR,
+    "poulet": _MEAT_FLAVOUR,
+    "salat": ["ei", "eier"],
+    "bohnen": ["kaffee"],
+    "peperoni": ["oliven", "nussmischung", "nuts", "kartoffelsticks", "linsenwaffel", "edelsuss", "gemahlen"],
+    "orangen": ["cox", "ruebli", "rubli"],
+    "broccoli": ["potato", "snack"],
+    "spargel": ["broccoli", "bimi"],
     "mehl": ["mit", "teig"],
     "ruebli": ["mit", "erbsen"],
     "mozzarella": ["mit", "pizza", "tomaten", "sticks", "paniert"],
@@ -145,10 +222,54 @@ PAIR_EXCLUDE = {
 }
 
 
+_GROUND = {"gemahlener", "gemahlene", "gemahlenes", "gemahlenen"}
+_BEANS = {"kaffeebohnen", "bohnenkaffee"}
+_NATURAL = {"naturjoghurt", "naturejoghurt", "naturjogurt", "naturejogurt"}
+_DISHPREFIX = {"geschirrspul", "geschirrspuler", "spulmaschinen"}
+# Specific Swiss dishwasher product lines omit the appliance from the title.
+# Never infer this from "Tabs" alone (e.g. Javel, denture or machine cleaners).
+_DISH_TABS = re.compile(
+    r"(?:m budget|handymatic(?: classic| supreme)?|nature clean) "
+    r"(?:all in one (?:ultra )?|classic )tabs(?: lemon| vegan)?"
+)
+
+
+@lru_cache(maxsize=20000)
+def _words(name):
+    """Shared vocabulary for the index, literal matching and explicit AI constraints."""
+    text = norm(name)
+    words = set(text.split())
+    if words & _GROUND:
+        words.difference_update(_GROUND)
+        words.add("gemahlen")
+    if words & _BEANS:
+        words.difference_update(_BEANS)
+        words.add("kaffee")
+        # "Kaffeebohnen gemahlen" is ground coffee, not a bag of whole beans.
+        if "gemahlen" not in words:
+            words.add("bohnen")
+    if words & _NATURAL:
+        words.difference_update(_NATURAL)
+        words.update(("joghurt", "nature"))
+    if "natur" in words and words.intersection(GROUPS["joghurt"]):
+        words.remove("natur")
+        words.add("nature")
+    if "tabs" in words and words & _DISHPREFIX:
+        words.difference_update(_DISHPREFIX)
+        words.remove("tabs")
+        words.add("geschirrspultabs")
+    if "spulmaschinentabs" in words:
+        words.remove("spulmaschinentabs")
+        words.add("geschirrspultabs")
+    if "tabs" in words and _DISH_TABS.fullmatch(text):
+        words.add("geschirrspultabs")
+    return frozenset(words)
+
+
 @lru_cache(maxsize=20000)
 def _terms(name):
     """Group aliases for candidate selection. Full matching still checks each variant."""
-    return frozenset(REVERSE.get(word, word) for word in norm(name).split())
+    return frozenset(REVERSE.get(word, word) for word in _words(name))
 
 
 @lru_cache(maxsize=20000)
@@ -162,12 +283,23 @@ def matches(query, name):
         return False
     if not compatible(query, name):
         return False
-    words = set(n.split())
-    for key in q.split():
+    words = _words(name)
+    for key in _words(query):
         group = REVERSE.get(key, key)
         if key in words:
             continue
-        if key != group and group in ("milch", "pasta", "mehl", "brot", "kaffee", "reis", "kase", "butter"):
+        if key != group and group in (
+            "milch",
+            "pasta",
+            "mehl",
+            "brot",
+            "kaffee",
+            "reis",
+            "kase",
+            "butter",
+            "rahm",
+            "salz",
+        ):
             return False
         if not words.intersection(GROUPS.get(group, [])):
             return False
@@ -177,30 +309,20 @@ def matches(query, name):
 @lru_cache(maxsize=20000)
 def compatible(query, name):
     """Hard product exclusions, shared with non-literal retrieval."""
-    q, n = norm(query), norm(name)
-    words = set(n.split())
-    requested = set(q.split())
+    words = _words(name)
+    requested = _words(query)
+    # In Swiss catalogues bare "Paprika" frequently describes a spice or flavour.
+    if (
+        "peperoni" in requested
+        and "paprika" in words
+        and "peperoni" not in words
+        and not words.intersection({"frisch", "rot", "rote", "gelb", "gelbe", "grun", "grune", "gemischt"})
+    ):
+        return False
     if (words & NOT_FOOD) - requested:
         if not ("milch" in requested and words & NOT_FOOD == {"drink"}):
             return False
-    fresh = {
-        "bananen",
-        "apfel",
-        "tomaten",
-        "gurken",
-        "ruebli",
-        "kartoffeln",
-        "zucchini",
-        "orangen",
-        "birnen",
-        "zitrone",
-        "trauben",
-        "erdbeeren",
-        "zwiebeln",
-        "avocado",
-        "heidelbeeren",
-    }
-    if any(REVERSE.get(k, k) in fresh for k in requested) and words.intersection(FRUIT_EXCLUDE) - requested:
+    if any(REVERSE.get(k, k) in FRESH for k in requested) and words.intersection(FRUIT_EXCLUDE) - requested:
         return False
     for key in requested:
         group = REVERSE.get(key, key)
@@ -283,8 +405,16 @@ def price_for(item, o):
     if (
         need == "Stk"
         and item["quantity"] > 1
-        and "toilettenpapier" in _terms(item["name"])
+        and _terms(item["name"]).intersection({"toilettenpapier", "geschirrspultabs"})
         and (base != "Stk" or (o["quantity"] == 1 and o["source"] == "web"))
+    ):
+        return None
+    # A fruit name on a drinks label does not satisfy a request for whole fruit.
+    if (
+        need == "Stk"
+        and base == "l"
+        and _terms(item["name"]) <= FRESH | {"bio", "frisch"}
+        and _terms(item["name"]) & FRESH
     ):
         return None
     pack_size = o["quantity"] * size

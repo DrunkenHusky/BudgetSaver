@@ -1,4 +1,22 @@
-# Kassenbons und Aktionsprospekte
+# Einkaufszettel, Kassenbons und Aktionsprospekte
+
+## Einkaufszettel ohne Preise
+
+Wähle **Belege → Einkaufszettel** und lade eine Textdatei, ein Bild oder ein PDF hoch. Eine Zeile pro Artikel funktioniert am besten. Die Vorschau lässt sich vor dem Speichern ändern. Beispiel für eine Textdatei
+
+```text
+2 × 500 g Spaghetti
+Eier 6 Stk
+1½ kg Äpfel
+[ ] 2 l Vollmilch
+[x] Reis
+```
+
+Abgehakte Zeilen fallen weg. Ohne Einheit gilt Stück, bei Gewichtsware steht ein Stück für eine Packung. Bei Rezepten sind Küchenmasse, Alternativen und Mengenbereiche Näherungen. Bei «2 TL Backpulver» wird eine Packung vorgeschlagen. Bei «1–2» gilt die obere Menge. Prüfe, welche Vorräte schon vorhanden sind. Gleiche Zutaten in mehreren Zeilen können sonst mehrfach in den Preis eingehen.
+
+Nach Bestätigung hängt die App die Zeilen an **Meine Liste** an und öffnet diese. Frühere Artikel bleiben erhalten. Orbit, Preisverlauf und Ausgaben bleiben unverändert. Die Vorschau arbeitet lokal. Für übernommene Artikelnamen gelten die normalen Einstellungen des Haushalts für Preisabruf und KI-Suche.
+
+## Bon und Prospekt
 
 Fotografiere den Bon flach und bei gleichmässigem Licht. Schneide Zahlungsdaten und Kundenkartennummern vor dem Hochladen weg. Bei Prospekten mit mehreren Spalten am besten jeweils ein Angebot oder eine Spalte mit dem zugehörigen Zeitraum ausschneiden.
 
@@ -8,6 +26,8 @@ Fotografiere den Bon flach und bei gleichmässigem Licht. Schneide Zahlungsdaten
 4. Verwende pro Datei einen Laden und einen einzigen Aktionszeitraum. Trenne Angebote mit verschiedenen Gültigkeitsdaten.
 
 Ein Foto kann Ziffern, Dezimaltrennzeichen und Packungseinheiten falsch wiedergeben. Werden nur Stück ausgewiesen, ist die Packungsgrösse oft unbekannt. Separat ausgewiesene Rabatte, Staffelpreise und Gutscheine erfordern besondere Aufmerksamkeit. Bei einem unklaren Beleg die Zeilen lieber einzeln erfassen.
+
+Wenn ein Bon-Total lesbar ist, rechnet die App die erfassten Preise laufend zusammen. Eine Abweichung muss vor dem Speichern behoben oder ausdrücklich bestätigt werden. Bei zwei Summen mit einer klar gekennzeichneten Rundung bis zwei Rappen zählt der Betrag vor der Rundung. Der Coach verwendet die bestätigten Zeilen. Gutscheine und Gesamtrabatte werden nicht automatisch auf einzelne Produkte verteilt. Auch bei übereinstimmenden Summen sind Produktnamen, Anzahl und Einheit zu prüfen.
 
 ## Lokale Erkennung
 

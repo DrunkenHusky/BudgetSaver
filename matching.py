@@ -16,12 +16,10 @@ _WASH = re.compile(r"\b(\d{1,3})\s*(?:wasch(?:ungen|gange|ladungen)|wg)\b")
 
 
 def _constraints(query, product):
-    wanted = set(prices.norm(query).split())
-    actual = set(prices.norm(product["name"]).split())
+    wanted = prices._words(query)
+    actual = set(prices._words(product["name"]))
     if "tiefgekuhlt" in prices.norm(product.get("delivery_note") or ""):
         actual.add("tiefgekuhlt")
-    if actual.intersection({"kaffeebohnen", "bohnenkaffee"}):
-        actual.add("bohnen")
     if "frisch" in wanted and "tiefgekuhlt" in actual:
         return False
     # Fresh is often implicit, but frozen cannot be implicit.

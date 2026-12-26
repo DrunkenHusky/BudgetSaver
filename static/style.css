@@ -2086,3 +2086,35 @@ pre {
   gap: 2px;
   text-align: left;
 }
+
+.upload-tabs button {
+  padding-inline: 4px;
+  flex: 1 1 auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#review[data-kind=list] .import-line > div {
+  grid-template-columns: 1fr 1fr;
+}
+#receiptCheck {
+  background: #eef7f3;
+  padding: 14px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+#receiptCheck.mismatch {
+  color: #774110;
+  background: #fff2dd;
+}
+#receiptCheck.mismatch p {
+  margin: 8px 0;
+  color: inherit;
+}
+#receiptCheck label[hidden] {
+  display: none;
+}
+#receiptAck {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}

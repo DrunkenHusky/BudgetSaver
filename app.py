@@ -38,6 +38,7 @@ from api_models import (
     Resolve,
     Selection,
     Settings,
+    ShoppingList,
 )
 from config import DATA, INTERVAL, ORIGIN, ROOT, SHOPS, today
 from mcp_server import server
@@ -229,6 +230,19 @@ def add_item(article: Article):
             (group, article.name, article.quantity, article.unit),
         ).lastrowid
     return {"id": pk}
+
+
+@app.post("/api/items/import")
+def append_list(body: ShoppingList):
+    """Append only approved rows to the local list, never write prices or modify Orbit."""
+    with storage.db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        c.executemany(
+            "INSERT INTO items(list,name,quantity,unit) VALUES ('own',?,?,?)",
+            [(item.name, item.quantity, item.unit) for item in body.items],
+        )
+        c.execute("""UPDATE settings SET value=json_set(value,'$.active','own') WHERE key='config'""")
+    return {"added": len(body.items)}
 
 
 @app.post("/api/items/{pk}/tick")
@@ -439,7 +453,7 @@ async def refresh():
 
 
 @app.post("/api/extract")
-async def extract(file: UploadFile, kind: Literal["receipt", "flyer"]):
+async def extract(file: UploadFile, kind: Literal["receipt", "flyer", "list"]):
     data = await file.read(documents.MAX_BYTES + 1)
     try:
         async with ocr_gate:

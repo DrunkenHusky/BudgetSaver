@@ -130,6 +130,8 @@ Der Liefervergleich sendet bis zu 40 unterschiedliche Suchbegriffe an beide Hän
 
 Wähle **Orbit verbinden** und erteile den Lesezugriff auf die gewünschten Bereiche. Die App nutzt OAuth mit PKCE und den MCP-Endpunkt von Orbit. Sie synchronisiert die offenen Artikel ungefähr alle 15 Minuten. Häkchen in Rappen beeinflussen Orbit nicht. Die Variable `ORBIT_LIST_ID` begrenzt den Abruf optional auf eine Liste. Ohne sie gelten alle aktiven Listen der freigegebenen Bereiche. Die Freigabe lässt sich auch in Orbit widerrufen.
 
+Unter **Belege → Einkaufszettel** lädst du Listen ohne Preise hoch. Prüfe Mengen und Artikel vor dem Anhängen an **Meine Liste**. Bei Kassenbons wird die Positionssumme mit dem erkannten Total verglichen. [Importtest mit Schweizer Beispielen und Grenzen](docs/Importtest.md).
+
 Unter **Belege** kannst du Fotos, PDF-Dateien und Text mit Tesseract und optional einem lokalen Ollama-Modell auswerten. Siehe [Anleitung für Kassenbons, Prospekte und Ollama](docs/Dokumente.md). In der Compose-Datei sind `OLLAMA_HOST`, `OLLAMA_PORT` und `OLLAMA_MODEL` über die lokale `.env` konfigurierbar. Für Ollama auf einer anderen Maschine die private IPv4-Adresse des Modellservers verwenden.
 
 ### MCP für die Chat-App
