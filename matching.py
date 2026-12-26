@@ -4,6 +4,7 @@ import re
 
 import household
 import prices
+import savings
 import semantic
 import storage
 
@@ -30,6 +31,7 @@ def _constraints(query, product):
 class Matcher:
     def __init__(self, queries, channel="local", context=None):
         self.context = context or household.Context()
+        self.savings = savings.Rules()
         self.queries = list(dict.fromkeys(queries))
         self.rules = semantic.cached(self.queries, self.context.profile, channel)
         if channel != "local":
@@ -43,7 +45,7 @@ class Matcher:
 
     def extras(self, query):
         rule = self.rules.get(query, {})
-        return set(rule.get("products", {})) | set(self.hints.get(query, ()))
+        return set(rule.get("products", {})) | set(self.hints.get(query, ())) | self.savings.targets(query)
 
     def check(self, query, product):
         """A rejected, blocked or uncertain offer cannot enter a basket automatically."""
@@ -54,7 +56,10 @@ class Matcher:
         rule = self.rules.get(query, {}) if product["source"] == "web" else {}
         kind = rule.get("products", {}).get(name)
         remembered = self.context.remembered(query, name)
-        if remembered:
+        accepted = self.savings.allowed(query, product)
+        if accepted and not literal:
+            method = "Sparregel"
+        elif remembered:
             method = "Gemerkt"
         elif kind == "reject":
             return None
@@ -86,6 +91,7 @@ class Matcher:
             else "hoch",
             reasons=reasons,
             preference=score,
+            **({"rule": True, "rule_only": not literal} if accepted else {}),
         )
 
     def search(self, query, product):
@@ -101,8 +107,9 @@ class Matcher:
         return None
 
 
-def annotate(offers, max_premium):
+def annotate(offers, max_premium, item):
     """Use whole-pack prices as the ceiling even if the family likes a more expensive brand."""
+    savings.apply(offers, item)
     low = min(
         (o["total"] for o in offers if o["status"] == "current" and o["confidence"] != "prüfen"),
         default=None,

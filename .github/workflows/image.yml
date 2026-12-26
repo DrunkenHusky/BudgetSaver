@@ -47,6 +47,7 @@ jobs:
           python qa/delivery_touch.py --out "$RUNNER_TEMP/delivery"
           python qa/test_cart_helper.py
           python qa/smart_touch.py --out "$RUNNER_TEMP/smart"
+          python qa/coach_touch.py --out "$RUNNER_TEMP/coach"
 
   smoke:
     runs-on: ${{ matrix.runner }}

@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
+import coach
 import crawler
 import delivery
 import household
@@ -150,6 +151,17 @@ def price_history(article: Article, days: int = 90) -> dict[str, Any]:
     result = matching.filtered_history(article.model_dump(), days, household.Context())
     result.pop("points")
     return concise(result)
+
+
+@server.tool()
+def shopping_coach(month: str | None = None) -> dict[str, Any]:
+    """Analysiere bestätigte Kassenbons im gewählten Monat JJJJ-MM, sonst im letzten belegten Monat.
+    Beträge in Rappen. Ausgaben können unvollständig sein. Alternative Preise gelten heute und zeigen
+    das Potenzial pro Bonposition beim nächsten Kauf. Nicht aufsummieren. Keine automatische Regeländerung."""
+    data = coach.report(month)
+    data["tip_count"] = len(data["tips"])
+    data["tips"] = data["tips"][:20]
+    return concise(data)
 
 
 @server.tool()

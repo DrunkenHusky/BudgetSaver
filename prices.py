@@ -324,7 +324,7 @@ def comparison(item, offers, day=None, *, matcher=None, suggestions=False):
     if matcher:
         from matching import annotate
 
-        annotate(candidates, matcher.context.profile.max_premium)
+        annotate(candidates, matcher.context.profile.max_premium, item)
     else:
         candidates.sort(key=lambda x: (x["total"], x["per"], x["shop"], x["name"]))
     return candidates
@@ -441,7 +441,10 @@ def plan(items, offers, limit=2, fee=0, enabled=None, *, matcher=None):
                         shops=list(combo),
                         count=sum(o is not None for o in picks),
                         picks=picks,
-                        affinity=sum(o.get("preference", 0) for o in picks if o),
+                        affinity=sum(
+                            o.get("preference", 0) for o in picks if o and o.get("match") != "Sparregel"
+                        ),
+                        swaps=sum(1 for o in picks if o and o.get("match") == "Sparregel"),
                         subtotal=subtotal,
                         fee=fee * (k - 1),
                         total=subtotal + fee * (k - 1),
@@ -457,7 +460,7 @@ def plan(items, offers, limit=2, fee=0, enabled=None, *, matcher=None):
             for p in plans
             if p["count"] == cheapest["count"] and p["total"] * 100 <= cheapest["total"] * (100 + ceiling)
         ),
-        key=lambda p: p["affinity"],
+        key=lambda p: (p["affinity"], -p["total"], p["swaps"]),
     )
     single = {}
     for p in plans:

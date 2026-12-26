@@ -1,0 +1,216 @@
+#coachRoot {
+  max-width: 1050px;
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+#coachRoot .heading {
+  gap: 12px;
+}
+#coachMonth {
+  width: auto;
+  min-height: 44px;
+  max-width: 100%;
+  font-size: 16px;
+}
+.coach-columns {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.85fr) minmax(0, 1.3fr);
+  gap: 24px;
+  align-items: start;
+}
+.coach-columns > .stack {
+  min-width: 0;
+}
+#coachRoot small {
+  display: block;
+  font-size: 13px;
+  line-height: 1.5;
+}
+#coachRoot a {
+  font-weight: 600;
+  color: var(--green);
+}
+#coachRoot a svg {
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+}
+#coachRoot summary {
+  color: var(--green);
+  min-height: 44px;
+  padding: 12px 0;
+  font-weight: 600;
+}
+#coachRoot .btn {
+  min-height: 44px;
+  white-space: normal;
+}
+.coach-total {
+  background: linear-gradient(137deg, #d6f5e5, #edfaf4);
+  border-color: #b9e4d2;
+}
+.coach-total .row {
+  font-weight: 600;
+  font-size: 14px;
+  gap: 8px;
+}
+#coachSpent {
+  font-size: clamp(28px, 4vw, 40px);
+  letter-spacing: -1.2px;
+  line-height: 1.12;
+  color: #104638;
+}
+.coach-progress.stack,
+.coach-swap.stack {
+  gap: 8px;
+}
+#coachRoot progress {
+  display: block;
+  height: 9px;
+  border: 0;
+  width: 100%;
+  accent-color: var(--green);
+  background: #dcebe4;
+  border-radius: 9px;
+  overflow: hidden;
+  margin: 7px 0;
+}
+#coachRoot progress::-webkit-progress-bar {
+  background: #dcebe4;
+}
+#coachRoot progress::-webkit-progress-value {
+  background: #168465;
+  border-radius: 9px;
+}
+#coachRoot progress.over::-webkit-progress-value {
+  background: #cc712e;
+}
+.coach-group .warn {
+  color: #8f4316;
+}
+.coach-group {
+  font-size: 14px;
+}
+.coach-swap,
+.season,
+.coach-history {
+  padding: 16px;
+  background: #e7f7ed;
+  border-radius: 16px;
+  line-height: 1.5;
+  font-size: 15px;
+}
+.coach-swap strong {
+  color: #006345;
+  font-size: 21px;
+  letter-spacing: -0.4px;
+}
+#coachRoot p {
+  line-height: 1.5;
+}
+.season,
+.coach-history {
+  background: #fff5e4;
+  color: #6a4318;
+}
+.season p,
+.coach-next p,
+.coach-help p {
+  margin: 7px 0;
+  font-size: 14px;
+}
+#coachRoot .season small {
+  color: #695340;
+}
+.coach-next {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.coach-next .btn,
+.coach-next .season {
+  margin-top: 10px;
+}
+#budgetForm input {
+  min-height: 44px;
+  font-size: 16px;
+}
+@media (max-width: 1160px) and (min-width: 681px) {
+  nav {
+    gap: 12px;
+  }
+  nav button {
+    font-size: 13px;
+  }
+  nav button svg {
+    display: none;
+  }
+  .bar .orbit span {
+    display: none;
+  }
+  .bar .orbit {
+    width: 44px;
+    padding: 0;
+  }
+}
+@media (max-width: 815px) {
+  .coach-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+}
+@media (max-width: 785px) and (min-width: 681px) {
+  nav {
+    gap: 8px;
+  }
+  nav button {
+    font-size: 12px;
+  }
+  .bar .brand {
+    font-size: 18px;
+  }
+}
+@media (max-width: 680px) {
+  nav button {
+    font-size: clamp(9px, 2.65vw, 11.5px);
+    padding-inline: 0;
+  }
+  #coachRoot .heading {
+    align-items: center;
+  }
+  #coachRoot .heading h1 {
+    font-size: 21px;
+  }
+  #coachMonth {
+    font-size: 14px;
+  }
+  .coach-total.stack {
+    gap: 11px;
+  }
+  #coachRoot .coach-columns > .stack:first-child {
+    display: contents;
+  }
+  .coach-total {
+    order: -5;
+  }
+  .coach-columns > .stack:last-child {
+    order: -4;
+  }
+}
+
+.coach-jump {
+  display: flex;
+  justify-content: space-evenly;
+  gap: 6px;
+  margin: -4px 0 -10px;
+}
+.coach-jump button {
+  font-size: 13px;
+  color: var(--green);
+  min-height: 44px;
+  font-weight: 700;
+}
+#coachAmounts,
+#coachTips,
+#coachRules {
+  scroll-margin-top: 90px;
+}
