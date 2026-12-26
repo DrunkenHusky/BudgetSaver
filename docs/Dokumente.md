@@ -19,7 +19,7 @@ Auf Debian und Ubuntu installieren die folgenden Pakete Poppler und deutsche OCR
 sudo apt-get install poppler-utils tesseract-ocr tesseract-ocr-deu
 ```
 
-Steht Tesseract nur mit englischen Sprachdaten bereit, werden diese verwendet. Der Parser verarbeitet PDF, JPEG, PNG, WebP und UTF-8-Dateien mit der Endung `.txt`. Grenzen pro Import sind 12 MiB, 26 Megapixel pro Foto, acht PDF-Seiten, 40 000 Zeichen und 100 Positionen. Bei grösseren Prospekten mehrere Teilbereiche einzeln einlesen.
+Falls nur englische Tesseract-Sprachdaten installiert sind, verwendet der Parser diese. Der Parser verarbeitet PDF, JPEG, PNG, WebP und UTF-8-Dateien mit der Endung `.txt`. Grenzen pro Import sind 12 MiB, 26 Megapixel pro Foto, acht PDF-Seiten, 40 000 Zeichen und 100 Positionen. Bei grösseren Prospekten mehrere Teilbereiche einzeln einlesen.
 
 ## Optionales Modell über Ollama
 
@@ -35,7 +35,7 @@ export OLLAMA_PORT=11434
 export OLLAMA_VISION=1
 ```
 
-Standard ist `127.0.0.1`. Bei Docker ist das der App-Container selbst. Für Ollama auf einem anderen Gerät kann `OLLAMA_HOST` auf eine private IPv4-Adresse gesetzt werden, etwa `192.168.1.50`. Damit werden Dokumentinhalte per HTTP an genau diesen Rechner gesendet. Nur im vertrauenswürdigen Heimnetz einsetzen. Er verwendet weder Umgebungs-Proxys noch Weiterleitungen und lehnt als Cloud-Modell erkennbare Einträge ab. Der Ollama-Dienst selbst muss vertrauenswürdig und für lokalen Betrieb eingerichtet sein.
+Standard ist `127.0.0.1`. Bei Docker ist das der App-Container selbst. Für Ollama auf einem anderen Gerät kann `OLLAMA_HOST` auf eine private IPv4-Adresse gesetzt werden, etwa `192.168.1.50`. Damit werden Dokumentinhalte per HTTP an genau diesen Rechner gesendet. Nur im vertrauenswürdigen Heimnetz einsetzen. Der Parser verwendet weder Umgebungs-Proxys noch Weiterleitungen und lehnt als Cloud-Modell erkennbare Einträge ab. Der Ollama-Dienst selbst muss vertrauenswürdig und für lokalen Betrieb eingerichtet sein.
 
 Das Modell erhält maximal 12 000 Zeichen und bei eingeschalteter Bilderkennung verkleinerte Bilder ohne EXIF-Daten. Die Ausgabe wird gegen ein JSON-Schema geprüft. Bei einem Fehler oder einer ungültigen Antwort bleiben die regelbasierten Vorschläge mit einem Hinweis erhalten. Bei langen oder grafikreichen Prospekten können Positionen fehlen. Auch formal gültige Antworten können falsche Daten enthalten.
 

@@ -20,7 +20,7 @@ def fetch_one(shop, terms):
         logging.info("%s: %d Preise eingelesen", shop, count)
         return count
     except Exception as exc:
-        logging.exception("Preisabruf %s fehlgeschlagen", shop)
+        logging.warning("Preisabruf %s fehlgeschlagen (%s)", shop, type(exc).__name__)
         storage.failure(shop, f"Abruf fehlgeschlagen ({type(exc).__name__}).")
         return 0
     finally:

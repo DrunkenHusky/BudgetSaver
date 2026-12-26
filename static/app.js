@@ -133,7 +133,23 @@ async function reload() {
   D = await api('state')
   render()
   clearTimeout(polling)
-  if (D.running.length) polling = setTimeout(() => reload().catch((err) => toast(err.message)), 4000)
+  if (D.running.length) polling = setTimeout(pollRefresh, 4000)
+}
+// Background updates should not erase a selected file or interrupt a form.
+async function pollRefresh() {
+  if (
+    modal.open ||
+    (page === 'docs' && document.querySelector('#upload [name=file]')?.files?.length) ||
+    ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)
+  ) {
+    polling = setTimeout(pollRefresh, 4000)
+    return
+  }
+  try {
+    await reload()
+  } catch (err) {
+    toast(err.message)
+  }
 }
 async function saveConfig(change) {
   await api('settings', 'PUT', { ...D.prefs, ...change })
@@ -803,8 +819,8 @@ async function act(el) {
       modal.close()
       toast(r.note)
       if (r.started) {
-        setTimeout(reload, 600)
-        setTimeout(reload, 5000)
+        setTimeout(pollRefresh, 600)
+        setTimeout(pollRefresh, 5000)
       }
       break
     }
