@@ -1,0 +1,11 @@
+argon2-cffi==25.1.0
+beautifulsoup4==4.15.0
+fastapi==0.168.5
+httpx==0.29.0
+httpx2==2.18.2
+mcp==2.4.1
+pillow==13.0.0
+pydantic==2.14.4
+python-dotenv==1.2.5
+python-multipart==0.0.37
+uvicorn==0.58.0

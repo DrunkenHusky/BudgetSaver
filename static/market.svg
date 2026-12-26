@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 228" fill="none">
+<defs>
+ <linearGradient id="fog"><stop stop-color="#fff" stop-opacity="0"/><stop offset=".35" stop-color="#fff"/></linearGradient>
+ <mask id="fade"><path fill="url(#fog)" d="M0 0h500v228H0z"/></mask>
+ <linearGradient id="grass" x2=".2" y2="1"><stop stop-color="#94d6af"/><stop offset="1" stop-color="#b5e4ba"/></linearGradient>
+ <linearGradient id="loaf" x2=".85" y2=".35"><stop stop-color="#ed9731"/><stop offset=".45" stop-color="#ffc459"/><stop offset="1" stop-color="#ee9534"/></linearGradient>
+ <linearGradient id="bag" x2=".4" y2="1"><stop stop-color="#199860"/><stop offset="1" stop-color="#057654"/></linearGradient>
+ <g id="fir" fill="#549e86"><path d="m0 0-9 18 4-1-7 14 6-2-10 17h32L6 29l6 2-7-14 4 1Z"/><path d="M-1 42h3v10h-3z"/></g>
+ <g id="star"><path d="M0-10Q1-1 9 0 1 1 0 10-1 1-9 0-1-1 0-10" fill="#fff"/></g>
+ <g id="shine"><path stroke="#ffdf8a" stroke-width="2" stroke-linecap="round" d="m0 0 1 2m15 0 1 2m6 5 1-2M12-5l1 1M5-8 4-6"/></g>
+</defs>
+<g mask="url(#fade)">
+ <circle cx="396" cy="68" r="40" fill="#ffdf87"/>
+ <g fill="#fff" opacity=".9"><path d="M119 64q3-7 13-6c6-20 32-19 35 1q10-4 16 5zM407 52q5-8 15-6c6-17 26-16 30-1q10-1 15 7zM329 92q5-8 15-7c7-12 20-12 25-1q12-4 20 8z"/></g>
+ <path fill="#9bcec4" d="m0 180 125-77 26 9 36-40 21 13 30-28 95 69 34-17 29 6 51-56 24 21 29-9v157H0z"/>
+ <path fill="#77bbac" d="m447 59-13 46-23 14-8 26 97 3V71l-29 9zM187 72l8 30-14 13 56-9-30-21z"/>
+ <path fill="#f2fbec" d="m410 100 37-41 24 21 13-4-9 11-7-2 1 9-12-9-5 7-3-11-7-2-7 14-4-5-11 12 1-6zM164 98l23-26 21 13-6 7-8-9-4 8-5-6-12 15 3-10z"/>
+ <path fill="#84c8a6" d="M10 145q69-47 164-23t187 6q63-8 139-32v132H0z"/>
+ <path fill="#b2e0aa" d="M0 138q73-11 165 13 147 24 335-36v113H0"/>
+ <path fill="#64b596" d="M69 201Q285 142 500 133v95H61z"/>
+ <g transform="translate(128 148) scale(.52)"><use href="#fir"/><use href="#fir" x="34" y="8"/><use href="#fir" x="565" y="-50"/></g>
+ <g transform="translate(480 97) scale(.93)"><use href="#fir"/><use href="#fir" x="-23" y="21"/></g>
+ <path fill="url(#grass)" d="M0 163q76-15 186 19 206 5 314-35v81H0z"/>
+ <path fill="#ceecb4" d="M40 203q88-27 223-22c106 0 159-23 237-2v49H0z"/>
+ <g fill="#fff5ad"><ellipse cx="114" cy="210" rx="4" ry="2"/><ellipse cx="127" cy="205" rx="3" ry="2"/><ellipse cx="455" cy="185" rx="4" ry="2"/><ellipse cx="470" cy="187" rx="2" ry="1"/></g>
+ <g stroke="#61ad7f" stroke-width="2.6" stroke-linecap="round"><path d="m117 188 2 4m6-7-2 7m322 2 2 6m5-2 4-4m-314 24 2 3m5-5-1 4m324-3 3-7"/></g>
+ <ellipse cx="294" cy="198" rx="136" ry="12" fill="#579b69" opacity=".25"/>
+ <path d="M220 48q8-1 11 5 4-6 11-5m-34-10q6-1 8 4 3-4 8-5" stroke="#499378" stroke-width="2.2" stroke-linecap="round"/>
+</g>
+<!-- Handle behind the groceries -->
+<path d="M222 143 285 58Q304 35 329 60l66 75" stroke="#137554" stroke-width="10" stroke-linejoin="round"/>
+<!-- Baguette -->
+<g transform="rotate(-27 235 98)">
+ <rect x="211" y="17" width="43" height="151" rx="22" fill="url(#loaf)"/>
+ <path d="M216 42q14-11 34 3-21 2-34-3m-2 24q11-13 36 1-22 4-36-1m0 23q12-11 36 2-23 3-36-2m0 24q12-11 36 2-23 3-36-2" fill="#ffe7a1"/>
+ <path d="M217 43q16 4 33 2-18 8-33-2m-3 24q17 4 36 0-17 10-36 0m0 23q18 4 36 1-19 10-36-1" fill="#d87d28"/>
+ <use href="#shine" x="222" y="32"/><use href="#shine" x="221" y="56"/><use href="#shine" x="222" y="80"/>
+</g>
+<!-- Greens -->
+<path d="M294 140q-61-34-57-66c1-6 9-7 10-11-4-20 16-26 25-15 0-14 26-12 27 4 22-4 23 18 13 25q12 15-18 63" fill="#42984c"/>
+<path d="m290 121-15-59m8 34-23-17m20 5 13-23" stroke="#26784d" stroke-width="3" stroke-linecap="round"/>
+<!-- Milk carton -->
+<g transform="rotate(10 322 92)">
+ <path fill="#fffef4" d="M291 63 302 42h36l11 21v81h-58z"/>
+ <path fill="#86c9ed" d="M291 63h37l10-21h-36z"/>
+ <path fill="#579bd0" d="M328 63h21l-11-21zM302 33h36v9h-36z"/>
+ <path fill="#c4e6f1" d="M328 63h21v81h-21z"/>
+ <path d="M310 72q-18 19 0 23 17-4 0-23" fill="#569fda"/>
+ <path d="M291 104q10-12 21 0l16-8v22h-37z" fill="#80c4de"/>
+</g>
+<!-- Carrots -->
+<path d="M374 81q-6-35 0-42c9-10 17 5 9 21q3-23 20-34 14-1 6 14l-18 23q28-25 32-10 4 10-33 20l-7 11" fill="#248348"/>
+<path d="M371 83q8-28 25-39" stroke="#55b14a" stroke-width="5"/>
+<path d="M324 142q9-52 36-78 8-8 24 1t11 19q-28 46-71 58" fill="#f77e22"/>
+<path d="M326 139q34-21 67-69l4 10q-24 43-71 59" fill="#df531f"/>
+<path d="m353 76 9 6m15 5 10 5m-48 9 9 5" stroke="#ffc457" stroke-width="3.5" stroke-linecap="round"/>
+<!-- Leafy lettuce -->
+<path d="M364 134c-9-23 9-40 17-38-2-14 14-24 27-13 21-10 31 14 20 26 9 17-17 33-29 29z" fill="#73b937"/>
+<path d="M365 132q18-26 49-40m-22 17-1-14m5 12 18-1" stroke="#469d3e" stroke-width="3.5" stroke-linecap="round"/>
+<path d="M244 125q-1-21 17-22-7-24 16-22 18-13 23 7 15 3 13 25l-10 18" fill="#8dc63e"/>
+<path d="M282 124q0-14-8-29m6 16 11-11" stroke="#579a3f" stroke-width="3"/>
+<path d="M292 133q-11-29 12-39 10-4 18 1 21-6 28 12t-7 30" fill="#f4482f"/>
+<path d="m320 97-13-7 10 1-1-9 7 10 11-6-5 8 9 4-14 1-8 7z" fill="#056343"/>
+<path d="M302 105q2-3 6-3" stroke="#ff9681" stroke-width="4" stroke-linecap="round"/>
+<!-- shopping basket -->
+<path d="m194 117 17 70q2 10 16 10h140q10 0 14-10l18-70" fill="url(#bag)"/>
+<path d="m356 126-10 71h28q6-1 9-15l16-65z" fill="#05624a"/>
+<path d="M189 110h211a6 6 0 0 1 6 6v7q0 5-6 5H189q-6 0-6-6v-6q0-6 6-6" fill="#199a66"/>
+<rect x="350" y="110" width="56" height="18" rx="5" fill="#047353"/>
+<path d="M200 129h194" stroke="#00583f" stroke-opacity=".48" stroke-width="4"/>
+<g stroke-linecap="round" stroke-width="8" stroke="#005942">
+ <path d="m222 146 6 34m17-34 4 34m68-34-2 34m23-34-3 34m31-34-7 34m18-34-7 34"/>
+</g>
+<rect x="264" y="144" width="38" height="36" rx="7" fill="#f5513b"/>
+<path d="M283 151v22m-11-11h22" stroke="white" stroke-width="7"/>
+<path d="m196 118 76-58q10-6 21 2l66 57" stroke="#FFC646" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="m198 115 74-56q10-6 21 2l66 55" stroke="#ffdc70" stroke-width="3" stroke-linecap="round"/>
+<circle cx="196" cy="119" r="4" fill="#985721"/><circle cx="359" cy="119" r="4" fill="#985721"/>
+<!-- Apple and gold coins -->
+<path d="M187 202q-18 4-24-18c-4-16 7-26 19-22q4 2 9 0c20-8 27 13 16 31q-6 13-20 9" fill="#fa5535"/>
+<path d="M171 178q0-6 7-8" stroke="#ffad7c" stroke-linecap="round" stroke-width="5"/>
+<path d="M187 166q2-12-5-18" stroke="#773e22" stroke-width="3" stroke-linecap="round"/>
+<path d="M186 161q-15 1-21-13 16-3 21 13" fill="#258249"/>
+<g stroke="#d68b23" stroke-width="1.7">
+ <g fill="#efa428">
+ <rect x="389" y="188" width="40" height="9" rx="4"/><rect x="386" y="181" width="40" height="9" rx="4"/><rect x="390" y="174" width="40" height="9" rx="4"/>
+ </g>
+ <ellipse cx="410" cy="175" rx="20" ry="3" fill="#ffe47a"/>
+ <circle cx="384" cy="185" r="19" fill="#ffc534"/><circle cx="384" cy="185" r="14" fill="#ffda59"/>
+</g>
+<path d="m378 179 11 12m-11-1 11-11" stroke="#edaa2a" stroke-width="4" transform="rotate(-54 383 185)"/>
+<use href="#star" x="431" y="152"/><use href="#star" x="445" y="137" transform="translate(156 48) scale(.65)"/><use href="#star" x="140" y="103"/>
+</svg>

@@ -1,0 +1,30 @@
+# Synology Container Manager → Projekt → Erstellen → docker-compose.yml hochladen
+# RAPPEN_URL an die externe HTTPS-Adresse anpassen. Kein abschliessender Schrägstrich.
+services:
+  rappen:
+    image: ghcr.io/drunkenhusky/budgetsaver:latest
+    container_name: budgetsaver
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8731:3000"
+    environment:
+      RAPPEN_URL: "${RAPPEN_URL:-https://rappen.example.ch}"
+      REFRESH_HOURS: "12"
+      TZ: Europe/Zurich
+      RAPPEN_MCP_TOKEN: "${RAPPEN_MCP_TOKEN:-}"
+      OLLAMA_MODEL: "${OLLAMA_MODEL:-}"
+      OLLAMA_HOST: "${OLLAMA_HOST:-127.0.0.1}"
+      OLLAMA_PORT: "${OLLAMA_PORT:-11434}"
+    volumes:
+      - rappen-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 70s
+volumes:
+  rappen-data:
+    name: budgetsaver-data

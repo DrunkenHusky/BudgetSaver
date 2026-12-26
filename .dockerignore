@@ -1,0 +1,16 @@
+# Allow only application sources and assets into the Docker build context.
+**
+!Dockerfile
+!requirements.txt
+!*.py
+!sources/
+!sources/*.py
+!static/
+!static/**
+**/__pycache__/
+**/.env*
+**/*.db*
+**/*.sqlite*
+**/*.pem
+**/*.key
+**/.DS_Store
