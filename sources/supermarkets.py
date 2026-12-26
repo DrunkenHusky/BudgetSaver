@@ -119,7 +119,13 @@ def _migros(p, observed):
     ):
         return []
     image = (p.get("imageTransparent") or (p.get("images") or [{}])[0]).get("url")
-    q, unit = _size(o.get("quantity"))
+    pack = o.get("quantity") or ""
+    q, unit = _size(pack)
+    # A 12×200 Blatt pack is 12 rolls, not 2,400 pieces or one single roll.
+    if re.search(r"wc[- ]?papier|toilettenpapier|klopapier", p["title"], re.I):
+        rolls = re.search(r"\b(\d+)\s*[x×]\s*\d+\s*(?:Blatt|Bl\.)", pack, re.I)
+        if rolls:
+            q, unit = int(rolls[1]), "Stk"
     row = dict(
         name=p["title"],
         quantity=q,

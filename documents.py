@@ -30,7 +30,7 @@ class Item(BaseModel):
     quantity: float = Field(gt=0, le=100000, allow_inf_nan=False)
     unit: Literal["g", "kg", "ml", "cl", "dl", "l", "Stk"]
     promo: bool
-    condition: str | None = Field(max_length=160)
+    condition: str | None = Field(max_length=120)
 
 
 class Proposal(BaseModel):
@@ -90,12 +90,52 @@ def _image(data: bytes) -> Image.Image:
         raise ValueError("Bitte PDF, JPEG, PNG, WebP oder eine UTF-8-Textdatei wählen.") from None
 
 
-def _ocr(im: Image.Image) -> str:
+def _ocr_pass(im: Image.Image, layout="6") -> str:
     gray = ImageOps.autocontrast(im.convert("L"))
     buf = io.BytesIO()
     gray.save(buf, "PNG")
-    result = _run(["tesseract", "stdin", "stdout", "-l", _language(), "--psm", "6"], buf.getvalue())
+    result = _run(["tesseract", "stdin", "stdout", "-l", _language(), "--psm", layout], buf.getvalue())
     return result.decode("utf-8", "replace").strip()
+
+
+_UNCLEAR_PRICE = re.compile(r"\b\d{1,4}[.,](?:\d[/OISl|?]|[/OISl|?]\d)(?!\d)")
+
+
+def _ocr(im: Image.Image) -> str:
+    text = _ocr_pass(im)
+    if not _PRICE.search(_DATE.sub("", text)) and not _UNCLEAR_PRICE.search(text):
+        # A sideways image can lack camera orientation metadata. Ask Tesseract to
+        # detect the page orientation and layout when the first pass found no price.
+        try:
+            oriented = _ocr_pass(im, layout="1")
+        except ValueError:
+            return text
+        return oriented if _PRICE.search(_DATE.sub("", oriented)) else text
+    # Oversized scans can yield malformed prices such as '1./0'. Re-read only if needed.
+    if max(im.size) <= 1600 or not _UNCLEAR_PRICE.search(text):
+        return text
+    smaller = im.copy()
+    smaller.thumbnail((1600, 1600))
+    try:
+        retry = _ocr_pass(smaller).splitlines()
+    except ValueError:
+        return text
+    lines = text.splitlines()
+    if len(retry) == len(lines):
+        for i, line in enumerate(lines):
+            unclear = _UNCLEAR_PRICE.search(line)
+            price = _PRICE.search(retry[i])
+            if not unclear or not price or _PRICE.search(line):
+                continue
+            # Accept only the missing digit. Every other digit, the name, condition and
+            # quantity must match. Preserve the original spacing in the readable text.
+            old = "".join(line.split())
+            fixed = "".join(retry[i].split())
+            if len(old) == len(fixed) and all(
+                a == b or (a in "/OISl|?" and b.isdigit()) for a, b in zip(old, fixed, strict=True)
+            ):
+                lines[i] = line[: unclear.start()] + price[0] + line[unclear.end() :]
+    return "\n".join(lines)
 
 
 def _read(data: bytes, filename: str, vision: bool, warnings: list[str]) -> tuple[str, str, list[str]]:
@@ -135,6 +175,10 @@ def _read(data: bytes, filename: str, vision: bool, warnings: list[str]) -> tupl
         if not _PRICE.search(_DATE.sub("", page)):
             try:
                 pages[index] = _ocr(im) or page
+                if _UNCLEAR_PRICE.search(pages[index]):
+                    warnings.append(
+                        "Ein Betrag ist schlecht lesbar. Bitte die Positionen mit dem Original abgleichen."
+                    )
                 if "OCR" not in method:
                     method += " + OCR"
             except ValueError as exc:
@@ -378,6 +422,8 @@ def extract(data: bytes, filename: str, kind: str) -> dict:
         warnings.append("Maximal 100 Positionen pro Datei. Bitte den Rest separat einlesen.")
     if kind == "receipt":
         result.valid_from = result.valid_to = None
+        if not result.observed:
+            warnings.append("Kein Kaufdatum erkannt. Bitte das Datum anhand des Bons prüfen.")
     else:
         result.observed = None
         if not result.valid_from or not result.valid_to or result.valid_to < result.valid_from:

@@ -112,6 +112,18 @@ class DocumentTests(unittest.TestCase):
         self.assertEqual(len(r["items"]), 100)
         self.assertTrue(r["warnings"])
 
+    def test_retry_only_repairs_ambiguous_digits(self):
+        scan = Image.new("L", (1700, 200), "white")
+        first = "Milch 1./0\nBrot 2.5O\nBirnen 1.90"
+        repeat = "Milch 1.70\nBrot 3.50\nBirnen 1.80"
+        with patch("documents._ocr_pass", side_effect=[first, repeat]):
+            self.assertEqual(documents._ocr(scan), "Milch 1.70\nBrot 2.5O\nBirnen 1.90")
+
+    def test_sideways_receipt_fallback(self):
+        with patch("documents._ocr_pass", side_effect=["?", "Milch 1.70"]) as ocr:
+            self.assertEqual(documents._ocr(Image.new("L", (180, 70))), "Milch 1.70")
+            self.assertEqual(ocr.call_args.kwargs, {"layout": "1"})
+
     @unittest.skipUnless(shutil.which("tesseract"), "Tesseract fehlt")
     def test_real_ocr(self):
         formats = ["JPEG"]

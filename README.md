@@ -143,3 +143,5 @@ Die lokale Standardadresse lautet `http://127.0.0.1:3000`. Der Ersteinrichtungsc
 [GitHub Actions](.github/workflows/image.yml) testet Pull Requests und Pushes auf `main`. Nach erfolgreichen Python-Tests und Starttests für Linux amd64 und arm64 veröffentlicht der Workflow auf `main` ein mehrplattformfähiges Image in GHCR mit `latest` und `sha-<vollständige Commit-ID>`. Für die Rückkehr zu einem früheren Stand den entsprechenden SHA-Tag in Compose setzen. Ein manuelles Auslösen auf `main` ist ebenfalls möglich.
 
 [Händlersymbole und Quellen](docs/Logos.md) · [DM Sans](static/dmsans-LICENSE.txt) · [Lucide](static/lucide-LICENSE.txt)
+
+[Mobile Touch-Tests](qa/README.md) prüfen bei jedem Build den Einkauf von 30 Artikeln mit künstlichen Preisen. Der Test lässt sich lokal mit aktuellen Shopdaten und einem separaten Test für Bons und Prospekte wiederholen.

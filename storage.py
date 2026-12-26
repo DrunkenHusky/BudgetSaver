@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from collections import Counter
 from contextlib import contextmanager
 from datetime import timedelta
 
@@ -40,6 +41,7 @@ def init():
     with db() as c:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript("""
+        BEGIN IMMEDIATE;
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY,value TEXT);
         CREATE TABLE IF NOT EXISTS items (
             id INTEGER PRIMARY KEY AUTOINCREMENT, list TEXT, name TEXT, quantity REAL, unit TEXT,
@@ -54,9 +56,29 @@ def init():
         CREATE INDEX IF NOT EXISTS chronology ON prices(observed);
         CREATE UNIQUE INDEX IF NOT EXISTS snapshots ON prices(
             shop,name,quantity,unit,url,ifnull(condition,''),observed) WHERE source='web';
+        CREATE INDEX IF NOT EXISTS import_names ON prices(name) WHERE source!='web';
+        CREATE TABLE IF NOT EXISTS web_products (
+            shop TEXT, name TEXT, quantity REAL, unit TEXT, url TEXT, condition TEXT,
+            PRIMARY KEY(shop,name,quantity,unit,url,condition)
+        ) WITHOUT ROWID;
+        CREATE TRIGGER IF NOT EXISTS index_web_product AFTER INSERT ON prices WHEN NEW.source='web'
+        BEGIN
+            INSERT INTO web_products VALUES(NEW.shop, NEW.name, NEW.quantity, NEW.unit,
+                                            NEW.url, ifnull(NEW.condition,'')) ON CONFLICT DO NOTHING;
+        END;
+        CREATE TRIGGER IF NOT EXISTS reindex_web_product
+        AFTER UPDATE OF shop,name,quantity,unit,url,condition,source ON prices WHEN NEW.source='web'
+        BEGIN
+            INSERT INTO web_products VALUES(NEW.shop, NEW.name, NEW.quantity, NEW.unit,
+                                            NEW.url, ifnull(NEW.condition,'')) ON CONFLICT DO NOTHING;
+        END;
         CREATE TABLE IF NOT EXISTS runs (shop TEXT PRIMARY KEY, attempted TEXT, success TEXT, count INTEGER,error TEXT);
         """)
-        c.execute("BEGIN IMMEDIATE")
+        # Backfill only product identities on upgrade. Prices and dates always come from the live rows.
+        if not c.execute("SELECT 1 FROM web_products LIMIT 1").fetchone():
+            c.execute("""INSERT INTO web_products
+                SELECT DISTINCT shop,name,quantity,unit,url,ifnull(condition,'')
+                FROM prices WHERE source='web'""")
         if not c.execute("SELECT 1 FROM settings WHERE key='config'").fetchone():
             c.execute("INSERT INTO settings VALUES ('config',?)", (json.dumps(DEFAULTS),))
             seed(c)
@@ -161,6 +183,12 @@ def register(shop, kind, observed, rows):
         return rid
 
 
+def _read_rows(cursor):
+    # sqlite3.Row does a linear column lookup for each key in dict(row).
+    columns = tuple(col[0] for col in cursor.description)
+    return [dict(zip(columns, row)) for row in cursor]
+
+
 def records(days=None, article=None):
     with db() as c:
         if days:
@@ -171,31 +199,33 @@ def records(days=None, article=None):
                 from prices import matches
 
                 c.create_function("matches", 1, lambda name: matches(article["name"], name))
-                sql += (
-                    " AND name IN (SELECT name FROM (SELECT DISTINCT name FROM prices) WHERE matches(name))"
-                )
-            return [dict(r) for r in c.execute(sql + " ORDER BY observed DESC", args)]
-        # SQLite returns the id from the unique row with MAX(observed) in each
-        # group. The snapshots index rules out ties for an individual SKU.
+                sql += """ AND name IN (
+                    SELECT name FROM (SELECT name FROM web_products
+                                      UNION SELECT name FROM prices WHERE source!='web')
+                    WHERE matches(name))"""
+            return _read_rows(c.execute(sql + " ORDER BY observed DESC", args))
+        # One indexed seek per product, regardless of how many days of snapshots we have.
+        # Keep ifnull on both sides so SQLite uses the full expression index, including condition.
         latest = c.execute("""SELECT * FROM prices WHERE id IN (
-           SELECT id FROM (SELECT id,max(observed) FROM prices WHERE source='web'
-              GROUP BY shop,name,quantity,unit,url,ifnull(condition,''))
+           SELECT (SELECT p.id FROM prices p WHERE p.source='web'
+              AND p.shop=w.shop AND p.name=w.name AND p.quantity=w.quantity AND p.unit=w.unit
+              AND p.url=w.url AND ifnull(p.condition,'')=ifnull(w.condition,'')
+              ORDER BY p.observed DESC LIMIT 1)
+           FROM web_products w
            UNION ALL SELECT id FROM prices WHERE source!='web'
         ) ORDER BY observed DESC,id DESC""")
-        return [dict(r) for r in latest]
+        return _read_rows(latest)
 
 
 def overview(offers):
     with db() as c:
         runs = {r["shop"]: dict(r) for r in c.execute("SELECT * FROM runs")}
+    day = today()
+    counts = Counter(o["shop"] for o in offers if o["source"] == "web" and status(o, day) == "current")
     return [
         dict(
             **runs.get(s, {"shop": s, "success": None, "count": 0, "error": None}),
-            available=sum(
-                1
-                for o in offers
-                if o["shop"] == s and o["source"] == "web" and status(o, today()) == "current"
-            ),
+            available=counts[s],
         )
         for s in SHOPS
     ]

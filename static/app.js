@@ -74,6 +74,21 @@ const source = (o) =>
       : 'Prospekt'
 const rowById = (id) => D.plan.rows.find((r) => r.id == id)
 const params = (o) => new URLSearchParams({ name: o.name, quantity: o.quantity, unit: o.unit })
+function submitOnce(form, save) {
+  form.onsubmit = async (event) => {
+    event.preventDefault()
+    const button = form.querySelector('[type=submit]')
+    if (button.disabled) return
+    button.disabled = true
+    try {
+      await save(event)
+    } catch (err) {
+      if (form.isConnected) toast(err.message)
+    } finally {
+      button.disabled = false
+    }
+  }
+}
 function toast(msg) {
   const el = modal.open ? $('#modal .error') : $('#snack')
   if (!el) return
@@ -111,7 +126,7 @@ document.addEventListener(
   true,
 )
 async function api(path, method = 'GET', body) {
-  const opts = { method, headers: { 'X-Rappen': '1' } }
+  const opts = { method, headers: { 'X-Rappen': '1' }, keepalive: path.includes('/tick?') }
   if (body instanceof FormData) opts.body = body
   else if (body !== undefined) {
     opts.headers['Content-Type'] = 'application/json'
@@ -129,9 +144,21 @@ async function api(path, method = 'GET', body) {
   }
   return r.json()
 }
-async function reload() {
-  D = await api('state')
-  render()
+// Keep the most recent local edit if a refresh overlaps a sequence of taps.
+let currentRefresh
+const pendingTicks = new Map()
+async function reload(keepSales = false) {
+  const edits = new Map(pendingTicks)
+  currentRefresh = edits
+  const data = await api('state')
+  if (edits !== currentRefresh) return
+  currentRefresh = null
+  for (const row of data.plan.rows) {
+    const edit = edits.get(String(row.id))
+    if (edit) row.done = Number(edit.wanted)
+  }
+  D = data
+  if (!keepSales || page !== 'sales') render()
   clearTimeout(polling)
   if (D.running.length) polling = setTimeout(pollRefresh, 4000)
 }
@@ -304,6 +331,50 @@ function renderList() {
     $('#rows').innerHTML = rows()
   }
 }
+function showTick(id, checked) {
+  const row = rowById(id)
+  if (!row) return
+  row.done = Number(checked)
+  if (page !== 'list') return
+  const button = $(`[data-do="tick:${id}"]`)
+  if (!button) return
+  button.classList.toggle('checked', checked)
+  button.setAttribute('aria-checked', String(checked))
+  button.innerHTML = checked ? ic('check') : ''
+  button.closest('.entry').classList.toggle('done', checked)
+  if (trip) {
+    const rows = D.plan.rows,
+      done = rows.filter((r) => r.done).length
+    $('.trip-totals b').textContent = done + ' von ' + rows.length + ' erledigt'
+    $('.trip-totals .track span').style.width = (100 * done) / rows.length + '%'
+  }
+}
+// Only one write per item in flight. A second tap can undo the first immediately.
+async function toggleItem(id) {
+  const checked = !!rowById(id).done
+  showTick(id, !checked)
+  const active = pendingTicks.get(id)
+  if (active) {
+    active.wanted = !checked
+    return
+  }
+  const edit = { confirmed: checked, wanted: !checked }
+  pendingTicks.set(id, edit)
+  currentRefresh?.set(id, edit)
+  try {
+    while (edit.confirmed !== edit.wanted) {
+      const next = edit.wanted
+      await api('items/' + id + '/tick?done=' + next, 'POST')
+      edit.confirmed = next
+    }
+  } catch (err) {
+    edit.wanted = edit.confirmed
+    showTick(id, edit.confirmed)
+    toast('Häkchen nicht gespeichert. ' + err.message)
+  } finally {
+    pendingTicks.delete(id)
+  }
+}
 function renderTrip() {
   const p = D.plan,
     done = p.rows.filter((r) => r.done).length
@@ -358,21 +429,29 @@ function editArticle(r = {}) {
   )
   const form = $('#article')
   form.elements.name.focus()
-  form.onsubmit = async (ev) => {
-    ev.preventDefault()
+  submitOnce(form, async (ev) => {
     const values = Object.fromEntries(new FormData(form))
     const data = await api('items' + (r.id ? '/' + r.id : ''), r.id ? 'PUT' : 'POST', values)
-    modal.close()
+    if (form.isConnected) modal.close()
     await reload()
-    if (!rowById(data.id || r.id)?.alternatives.length) {
-      await detail(rowById(data.id || r.id))
+    const article = rowById(data.id || r.id)
+    if (!article || modal.open || page !== 'list') return
+    if (!article.alternatives.length) {
+      await detail(article)
     } else toast('Artikel gespeichert.')
-  }
+  })
   let suggestions = []
   form.elements.name.oninput = delay(async () => {
     const q = form.elements.name.value.trim()
-    suggestions = q.length > 1 ? (await api('search?take=5&q=' + encodeURIComponent(q))).results : []
-    if (!$('#suggest')) return
+    if (!form.isConnected || !modal.open) return
+    try {
+      const result = q.length > 1 ? (await api('search?take=5&q=' + encodeURIComponent(q))).results : []
+      if (!form.isConnected || !modal.open || q !== form.elements.name.value.trim()) return
+      suggestions = result
+    } catch {
+      // Suggestions are optional. The user can still enter a product manually.
+      return
+    }
     $('#suggest').innerHTML = suggestions.length
       ? '<h4>Im Sortiment</h4>' +
         suggestions
@@ -414,14 +493,13 @@ function settings() {
  ${note('Rappen sendet offene Artikelnamen als Suchbegriffe an Coop und Migros. Belege bleiben auf dem Rappen-Server.')}
  <div class="spread rule"><span class="row">${ic('user')} <strong>${e(username)}</strong></span>${btn('logout', 'unplug', 'Abmelden')}</div></form>`,
   )
-  $('#prefs').onsubmit = async (ev) => {
-    ev.preventDefault()
+  submitOnce($('#prefs'), async (ev) => {
     const form = new FormData(ev.target),
       enabled = form.getAll('shops')
     if (!enabled.length) return toast('Wähle mindestens einen Laden.')
     await saveConfig({ fee: Math.round(Number(form.get('fee')) * 100), enabled })
     modal.close()
-  }
+  })
 }
 function sources() {
   show(
@@ -507,10 +585,16 @@ function salesPage() {
  <div class="filter">${searchField('query', 'Produkte durchsuchen', sales.term)}
  ${select('market', { '': 'Alle Läden', ...D.shops }, sales.shop, 'aria-label="Laden"')}
  ${select('type', { yes: 'Nur Aktionen', no: 'Alle Preise' }, sales.promo, 'aria-label="Preise"')}</div><div id="products"></div>`
-  $('#query').oninput = delay(() => {
-    sales.term = $('#query').value
-    findSales(0)
-  })
+  const query = $('#query')
+  const doFind = delay(() => {
+    if (query.isConnected) findSales(0)
+  }, 180)
+  query.oninput = () => {
+    sales.term = query.value
+    sales.offset = 0
+    ++searchSeq
+    doFind()
+  }
   $('[name=market]').onchange = (ev) => {
     sales.shop = ev.target.value
     findSales(0)
@@ -546,7 +630,7 @@ async function findSales(offset) {
      ) => `<section class="card product"><div class="spread">${shop(o.shop)}${promo(o)}</div>${thumb(o)}<div class="title grow">${e(o.name)}<small class="subline">${qty(o)}</small></div>
  <div class="spread wrap"><div class="money">${money(o.cents)}</div>${o.regular ? `<s>${money(o.regular)}</s>` : ''}</div>
  <small>${o.valid_to ? 'Bis ' + date(o.valid_to) : 'Stand ' + date(o.observed)}${o.condition ? `<br><b class="danger">${e(o.condition)}</b>` : ''}${o.url ? source(o) : ' · Prospekt'}</small>
- ${btn('pick:' + i, 'plus', 'Zur Liste', 'soft')}</section>`,
+ ${o.condition ? btn('pick:' + i, 'info', 'Bedingung', 'soft') : btn('pick:' + i, 'plus', 'Zur Liste', 'soft')}</section>`,
    )
    .join('')}</div>
  <div class="row pagination">${offset ? btn('offset:' + (offset - 20), 'chevron-left', 'Zurück') : ''}${offset + 20 < result.total ? btn('offset:' + (offset + 20), 'chevron-right', 'Weiter') : ''}</div>`
@@ -625,22 +709,22 @@ function documentsPage() {
  ${note('Die Datei wird auf dem Rappen-Server ausgewertet und nicht archiviert. Bitte Zahlungsdaten und Kundennummern vorher abdecken.')}</section>
  <section class="card pad"><h2>Gespeicherte Importe</h2>
  ${D.imports.length ? D.imports.map((b) => `<button class="logo-row" data-do="import:${b.id}">${logo(b.shop)}<span class="grow"><b>${label(b.shop)} · ${b.kind === 'receipt' ? 'Kassenbon' : 'Prospekt'}</b><small>${date(b.observed)} · ${b.count} Artikel</small></span>${ic('chevron-right')}</button>`).join('') : empty('Noch keine Importe', 'Bestätigte Artikel erscheinen hier.')}</section></div>`
-  $('#upload').onsubmit = async (ev) => {
-    ev.preventDefault()
+  submitOnce($('#upload'), async (ev) => {
     const form = ev.target,
       button = form.querySelector('[type=submit]'),
       file = form.elements.file.files[0],
       original = button.innerHTML
     if (file.size > 12582912) return toast('Bitte eine Datei bis 12 MB wählen.')
-    button.disabled = true
+    const requestedKind = kind
     button.innerHTML = ic('loader-circle', 'spin') + 'Datei wird gelesen …'
     try {
-      review(await api('extract?kind=' + kind, 'POST', new FormData(form)))
+      const data = await api('extract?kind=' + requestedKind, 'POST', new FormData(form))
+      if (form.isConnected && !modal.open && kind === requestedKind && form.elements.file.files[0] === file)
+        review(data)
     } finally {
-      button.disabled = false
       button.innerHTML = original
     }
-  }
+  })
 }
 function importLine(o = {}) {
   return `<section class="import-line">
@@ -663,8 +747,7 @@ function review(data = {}) {
  ${btn('line', 'plus', 'Zeile hinzufügen')}${submit('Geprüfte Preise speichern')}</form>`,
     true,
   )
-  $('#review').onsubmit = async (ev) => {
-    ev.preventDefault()
+  submitOnce($('#review'), async (ev) => {
     const f = ev.target.elements
     const items = $$('.import-line').map((line) =>
       Object.fromEntries([...line.querySelectorAll('input,select')].map((el) => [el.name, el.value])),
@@ -681,7 +764,7 @@ function review(data = {}) {
     modal.close()
     await reload()
     toast('Preise gespeichert.')
-  }
+  })
 }
 async function showImport(id) {
   const b = D.imports.find((i) => i.id == id),
@@ -701,10 +784,18 @@ function ask(title, text, btnText, fn) {
     title,
     `<div class="stack"><p>${text}</p><button class="btn danger" id="yes">${btnText}</button></div>`,
   )
-  $('#yes').onclick = async () => {
-    await fn()
-    modal.close()
-    await reload()
+  const yes = $('#yes')
+  yes.onclick = async () => {
+    yes.disabled = true
+    try {
+      await fn()
+      if (yes.isConnected) modal.close()
+      await reload()
+    } catch (err) {
+      toast(err.message)
+    } finally {
+      yes.disabled = false
+    }
   }
 }
 async function act(el) {
@@ -781,8 +872,7 @@ async function act(el) {
       editArticle(rowById(value))
       break
     case 'tick':
-      await api('items/' + value + '/tick?done=' + !rowById(value).done, 'POST')
-      await reload()
+      await toggleItem(value)
       break
     case 'detail':
       await detail(rowById(value))
@@ -870,10 +960,25 @@ async function act(el) {
       const o = sales.items[value]
       if (D.prefs.active === 'orbit')
         return toast('Bitte Artikel in Orbit hinzufügen oder eine lokale Liste wählen.')
-      if (o.condition) return toast('Bedingtes Angebot. Der Plan nutzt nur unbedingte Preise.')
-      await api('items', 'POST', { name: o.name.slice(0, 120), quantity: o.quantity, unit: o.unit })
-      await reload()
-      toast('Hinzugefügt · ' + titles[D.prefs.active])
+      if (o.condition)
+        return toast(
+          'Preis gilt nur unter dieser Bedingung – ' +
+            o.condition +
+            '. Im Plan werden frei verfügbare Preise verwendet.',
+        )
+      const caption = el.innerHTML
+      el.disabled = true
+      try {
+        await api('items', 'POST', { name: o.name.slice(0, 120), quantity: o.quantity, unit: o.unit })
+        el.innerHTML = ic('check') + 'Hinzugefügt'
+        toast('Hinzugefügt · ' + titles[D.prefs.active])
+        await reload(true)
+      } finally {
+        setTimeout(() => {
+          el.disabled = false
+          el.innerHTML = caption
+        }, 900)
+      }
       break
     }
     case 'kind':

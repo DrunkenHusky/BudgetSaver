@@ -270,3 +270,72 @@ def test_orbit_refresh_preserves_ticks_unless_the_requested_item_changes():
     assert [i["quantity"] for i in storage.items("orbit")] == [1, 2]
     storage.replace_orbit([milk])
     assert [i["name"] for i in storage.items("orbit")] == ["Milch"]
+
+
+def test_shop_planning_uses_the_same_variant_rules_as_individual_comparison():
+    articles = [
+        item("Lachs", 400, "g"),
+        item("Brokkoli", 1, "kg"),
+        item("Klopapier", 8, "Stk"),
+        item("Bio Eier", 6, "Stk"),
+        item("Test ohne Treffer", 1, "Stk"),
+    ]
+    offers = [
+        offer(5, name="Bio Wildlachsfilet", quantity=200, unit="g"),
+        offer(1, name="Blätterteig-Minis Lachs und Spinat", quantity=200, unit="g"),
+        offer(2, name="Bio Broccoli", unit="kg"),
+        offer(1, name="Brokkoli Suppe", unit="kg"),
+        offer(4, name="WC-Papier 3-lagig", quantity=8, unit="Stk"),
+        offer(1, name="WC Papier", quantity=1, unit="Stk"),
+        offer(2, name="WCPapier", quantity=500, unit="g"),
+        offer(3, name="Bio Freilandeier", quantity=6, unit="Stk"),
+    ]
+    result = prices.plan(articles, offers)
+    assert result["count"] == 4 and result["total"] == 1900
+    for article, row in zip(articles, result["rows"]):
+        candidates = prices.comparison(article, offers)
+        assert row["best"] == (candidates[0] if candidates else None)
+    assert prices.norm("Klopapierhalter") == "klopapierhalter"
+
+
+def test_plan_history_fallback_agrees_with_daily_winners_at_the_year_boundary():
+    rows = [
+        offer(0.20, "coop", observed=day(-365)),
+        offer(0.50, "coop", observed=day(-364)),
+        offer(0.50, "aldi", observed=day(-5)),
+        offer(0.10, "denner", condition="Mit Karte", observed=day(-10)),
+        offer(0.05, "lidl", valid_from=day(1)),
+    ]
+    result = prices.plan([item()], rows)
+    assert result["rows"][0]["past"] == prices.history(item(), rows, days=365)["best"]
+    assert result["rows"][0]["past"]["observed"] == day(-364)
+
+
+def test_existing_database_backfill_and_out_of_order_web_prices():
+    storage.init()
+    storage.store_web("aldi", [raw(1.30, observed=day(-1)), raw(1.20), raw(0.80, condition="Club")])
+    with storage.db() as conn:
+        # Recreate the schema of a previous installation with no product directory.
+        conn.executescript(
+            "DROP TRIGGER index_web_product; DROP TRIGGER reindex_web_product; DROP TABLE web_products;"
+        )
+    storage.init()
+    storage.store_web("aldi", [raw(0.99, observed=day(-2))])
+    assert sorted(o["cents"] for o in storage.records()) == [80, 120]
+    assert len(storage.records(days=3, article=item())) == 4
+    with storage.db() as conn:
+        conn.execute("DELETE FROM prices WHERE observed=? AND condition IS NULL", (day(),))
+    assert sorted(o["cents"] for o in storage.records()) == [80, 130]
+
+
+def test_history_name_filter_keeps_receipts_and_sees_changes_in_another_connection():
+    storage.init()
+    storage.store_web("aldi", [raw(1.50)])
+    storage.register("coop", "receipt", day(), [offer(1.25, "coop", name="Vollmilch", source="receipt")])
+    assert len(storage.records(days=1, article=item())) == 2
+    assert prices.plan([item()], storage.records())["total"] == 150
+    with storage.db() as conn:
+        conn.execute("UPDATE prices SET name='Mineralwasser' WHERE source='web'")
+    assert [r["source"] for r in storage.records(days=1, article=item())] == ["receipt"]
+    assert prices.plan([item()], storage.records())["count"] == 0
+    assert prices.plan([item("Mineralwasser")], storage.records())["total"] == 150
