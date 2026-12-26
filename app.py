@@ -28,6 +28,7 @@ import household
 import matching
 import orbit
 import prices
+import receipt_catalogue
 import semantic
 import storage
 from api_models import (
@@ -115,14 +116,12 @@ async def protect(request: Request, call_next):
         if path not in {"/api/session", "/api/login", "/api/logout"}:
             request.state.username = await run_in_threadpool(auth.current, request)
             if not request.state.username:
-                return JSONResponse(
-                    {"detail": "Bitte anmelden."}, 401, headers={"Cache-Control": "no-store"}
-                )
+                return JSONResponse({"detail": "Bitte anmelden."}, 401, headers={"Cache-Control": "no-store"})
         if request.method not in ("GET", "HEAD") and request.headers.get("origin") not in (None, ORIGIN):
             return Response(status_code=403)
         content_length = request.headers.get("content-length") or "0"
         if not content_length.isdecimal() or int(content_length) > documents.MAX_BYTES + 65536:
-            return JSONResponse({"detail": "Datei zu gross (max. 12 MB)."}, 413)
+            return JSONResponse({"detail": "Datei zu gross (max. 20 MiB)."}, 413)
     response = await call_next(request)
     if ORIGIN.startswith("https://"):
         response.headers["Strict-Transport-Security"] = "max-age=31536000"
@@ -274,11 +273,28 @@ def remove_item(pk: int):
 
 
 @app.get("/api/coach")
-def analyse(month: str | None = None):
+def analyse(month: str | None = None, batch: int | None = Query(None, gt=0)):
     try:
-        return coach.report(month)
+        return coach.report(month, batch)
     except ValueError as err:
         raise HTTPException(400, str(err)) from None
+
+
+@app.get("/api/coach/lines")
+def category_lines(month: str, category: str, batch: int | None = Query(None, gt=0)):
+    try:
+        return {"items": coach.lines(month, category, batch)}
+    except ValueError as err:
+        raise HTTPException(400, str(err)) from None
+
+
+@app.put("/api/coach/category")
+def set_category(data: coach.CategoryChange):
+    try:
+        coach.change_category(data)
+    except ValueError as err:
+        raise HTTPException(400, str(err)) from None
+    return {"ok": True}
 
 
 @app.put("/api/coach/goals")
@@ -328,11 +344,7 @@ def update_household(profile: household.Profile):
 def remember(body: Selection):
     with storage.db() as c:
         row = c.execute("SELECT * FROM prices WHERE id=?", (body.product_id,)).fetchone()
-    if (
-        not row
-        or prices.status(dict(row), today()) != "current"
-        or household.Context().blocked(row["name"])
-    ):
+    if not row or prices.status(dict(row), today()) != "current" or household.Context().blocked(row["name"]):
         raise HTTPException(400, "Dieses Produkt ist aktuell nicht auswählbar.")
     try:
         household.remember(body.query, row["name"])
@@ -468,7 +480,9 @@ async def extract(file: UploadFile, kind: Literal["receipt", "flyer", "list"]):
     data = await file.read(documents.MAX_BYTES + 1)
     try:
         async with ocr_gate:
-            return await run_in_threadpool(documents.extract, data, file.filename or "beleg.jpg", kind)
+            return await run_in_threadpool(
+                receipt_catalogue.extract_with_catalogue, data, file.filename or "beleg.jpg", kind
+            )
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
 
@@ -480,7 +494,8 @@ def confirm(body: Import):
             raise ValueError("Gültigkeitsende fehlt.")
         meta = dict(observed=body.observed, valid_from=body.valid_from, valid_to=body.valid_to)
         rows = [prices.offer({**item.model_dump(), **meta}, body.shop, body.kind) for item in body.items]
-        return dict(id=storage.register(body.shop, body.kind, body.observed, rows))
+        batch = storage.register(body.shop, body.kind, body.observed, rows, receipt_total=body.receipt_total)
+        return {"id": batch}
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
 

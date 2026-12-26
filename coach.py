@@ -7,6 +7,7 @@ from statistics import median
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+import coach_options
 import coach_products as products
 import household
 import matching
@@ -65,10 +66,42 @@ def _totals(rows, goal, elapsed, length, previous):
     )
 
 
+class CategoryChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    line_id: int = Field(gt=0)
+    category: str = Field(max_length=32)
+
+    @field_validator("category")
+    @classmethod
+    def known_category(cls, value):
+        if value and value not in products.CATEGORIES:
+            raise ValueError("Unbekannte Kategorie.")
+        return value
+
+
+def change_category(change: CategoryChange):
+    """An explicit household preference follows the exact label at this retailer only."""
+    with storage.db() as db:
+        item = db.execute(
+            """SELECT p.shop,p.name FROM prices p JOIN imports i ON i.id=p.batch
+            WHERE p.id=? AND p.source='receipt' AND i.kind='receipt' AND p.observed=i.observed""",
+            (change.line_id,),
+        ).fetchone()
+        if item is None:
+            raise ValueError("Diese Bonzeile ist nicht mehr verfügbar.")
+        if change.category:
+            db.execute(
+                "INSERT OR REPLACE INTO coach_categories(shop,name,category) VALUES(?,?,?)",
+                (*item, change.category),
+            )
+        else:
+            db.execute("DELETE FROM coach_categories WHERE shop=? AND name=?", tuple(item))
+
+
 def _categorize(rows):
     result = defaultdict(list)
     for r in rows:
-        result[products.category(r["name"])].append(r)
+        result[r["category"]].append(r)
     return result
 
 
@@ -86,15 +119,24 @@ def _months():
 
 def _receipt_lines(start, end):
     with storage.db() as db:
-        return [
+        rows = [
             dict(r)
             for r in db.execute(
-                """SELECT p.* FROM prices p JOIN imports i ON p.batch=i.id
-          WHERE i.kind='receipt' AND p.source='receipt' AND p.observed=i.observed AND i.observed BETWEEN ? AND ?
-          ORDER BY p.observed DESC,p.id DESC""",
+                """SELECT p.id,p.shop,p.name,p.cents,p.observed,p.unit,p.quantity,p.batch,
+                          p.source,p.condition,p.promo,t.cents AS printed,c.category AS manual
+                  FROM prices p JOIN imports i ON p.batch=i.id
+                  LEFT JOIN receipt_totals t ON t.batch=p.batch
+                  LEFT JOIN coach_categories c ON c.shop=p.shop AND c.name=p.name
+                 WHERE i.kind='receipt' AND p.source='receipt' AND p.observed=i.observed
+                   AND p.observed BETWEEN ? AND ?
+                 ORDER BY p.observed DESC,p.id DESC""",
                 (start.isoformat(), end.isoformat()),
             )
         ]
+    for row in rows:
+        row["category"] = row["manual"] or products.category(row["name"])
+        row["manual"] = bool(row["manual"])
+    return rows
 
 
 def _history(rows, start, end):
@@ -201,10 +243,11 @@ def _tips(rows, catalogue, context, start, end):
         if seasonal:
             seasonal["comparison"] = _seasonal_price(r, seasonal, catalogue, context)
         prior = _prior(r, history)
-        if not alt and not prior and not seasonal:
+        manual = coach_options.candidate(r, catalogue, context) if not alt else None
+        if not alt and not prior and not seasonal and not manual:
             continue
         info = {k: r[k] for k in ("id", "name", "unit", "quantity", "cents", "shop", "observed", "batch")}
-        info["category"] = products.category(r["name"])
+        info["category"] = r["category"]
         if alt:
             base, factor = prices.UNITS[r["unit"]]
             requested = r["quantity"] * factor
@@ -217,11 +260,12 @@ def _tips(rows, catalogue, context, start, end):
             dict(
                 receipt=info,
                 alternative=alt,
+                option=manual,
                 history=prior,
                 season=seasonal,
             )
         )
-    tips.sort(key=lambda t: -(t["alternative"] or {}).get("saving", 0))
+    tips.sort(key=lambda t: -(t["alternative"] or t["option"] or {}).get("saving", 0))
     return tips
 
 
@@ -229,9 +273,7 @@ def _next(catalogue, context):
     prefs = storage.settings()
     items = [r for r in storage.items() if not r["done"]]
     matcher = matching.Matcher([r["name"] for r in items], context=context)
-    shopping = prices.plan(
-        items, catalogue, prefs["limit"], prefs["fee"], prefs["enabled"], matcher=matcher
-    )
+    shopping = prices.plan(items, catalogue, prefs["limit"], prefs["fee"], prefs["enabled"], matcher=matcher)
     latest = {}
     day = today()
     for r in _receipt_lines(day - timedelta(days=6), day):
@@ -269,11 +311,7 @@ def _next(catalogue, context):
     return dict(list=prefs["active"], advice=advice)
 
 
-def report(month=None):
-    day = today()
-    current = day.strftime("%Y-%m")
-    available = _months()
-    selected = month or next(iter(available), current)
+def _period(selected, day):
     try:
         start = date.fromisoformat(selected + "-01")
     except (ValueError, TypeError):
@@ -282,23 +320,140 @@ def report(month=None):
         raise ValueError("Bitte einen gültigen bisherigen Monat wählen.")
     length = monthrange(start.year, start.month)[1]
     end = min(day, start.replace(day=length))
+    return start, end, length
+
+
+def lines(month, category, batch=None):
+    if category not in products.CATEGORIES:
+        raise ValueError("Unbekannte Kategorie.")
+    start, end, _ = _period(month, today())
+    fields = ("id", "name", "observed", "shop", "unit", "quantity", "cents", "manual")
+    return [
+        {k: row[k] for k in fields}
+        for row in _receipt_lines(start, end)
+        if row["category"] == category and (batch is None or row["batch"] == batch)
+    ]
+
+
+def _repeat_choices(rows):
+    """Show one fewer repeated item as an optional scenario, never as a cheaper offer."""
+    counts = Counter()
+    examples = {}
+    for row in rows:
+        # Only compare identical, individually priced lines on a single receipt.
+        # A duplicate upload is not evidence of a second pack in that basket.
+        if row["condition"] or row["promo"]:
+            continue
+        key = (row["batch"], row["name"], row["unit"], row["quantity"], row["cents"])
+        counts[key] += 1
+        examples[key] = row
+    choices = {}
+    for key, count in counts.items():
+        if count < 2:
+            continue
+        item = examples[key]
+        product = item["shop"], item["name"], item["unit"], item["quantity"]
+        if product not in choices:
+            entry = {
+                k: item[k]
+                for k in ("name", "category", "shop", "observed", "batch", "unit", "quantity", "cents")
+            }
+            choices[product] = dict(entry, count=count)
+    return sorted(choices.values(), key=lambda x: -x["cents"])[:12]
+
+
+def _summaries(rows):
+    receipts = {}
+    for row in rows:
+        item = receipts.setdefault(
+            row["batch"],
+            dict(
+                id=row["batch"],
+                shop=row["shop"],
+                observed=row["observed"],
+                spent=0,
+                lines=0,
+                printed=row["printed"],
+            ),
+        )
+        item["spent"] += row["cents"]
+        item["lines"] += 1
+    return list(receipts.values())
+
+
+def _incomplete(baskets):
+    return sum(b["printed"] is not None and b["printed"] != b["spent"] for b in baskets)
+
+
+def _trend(months, by_month):
+    result = []
+    for month in months:
+        rows = by_month[month]
+        categories = Counter()
+        for r in rows:
+            categories[r["category"]] += r["cents"]
+        baskets = _summaries(rows)
+        result.append(
+            dict(
+                month=month,
+                receipts=len(baskets),
+                spent=sum(categories.values()),
+                categories=dict(categories),
+                incomplete=_incomplete(baskets),
+            )
+        )
+    return result
+
+
+def report(month=None, batch=None):
+    day = today()
+    current = day.strftime("%Y-%m")
+    available = _months()
+    selected = month or next(iter(available), current)
+    start, end, length = _period(selected, day)
     before = start - timedelta(days=1)
     prev_end = before if end.day == length else before.replace(day=min(before.day, end.day))
-    rows = _receipt_lines(start, end)
-    prev = _receipt_lines(before.replace(day=1), prev_end)
+    first = start
+    months = [selected]
+    for _ in range(5):
+        first = (first - timedelta(days=1)).replace(day=1)
+        months.insert(0, first.strftime("%Y-%m"))
+    by_month = defaultdict(list)
+    for row in _receipt_lines(first, end):
+        by_month[row["observed"][:7]].append(row)
+    rows = by_month[selected]
+    summaries = _summaries(rows)
+    prev = [r for r in by_month[months[-2]] if r["observed"] <= prev_end.isoformat()]
+    if batch is not None:
+        rows = [r for r in rows if r["batch"] == batch]
+        if not rows:
+            raise ValueError("Dieser Bon ist im gewählten Monat nicht verfügbar.")
+        prev = []
     groups, prior = _categorize(rows), _categorize(prev)
-    goals = Goals.model_validate(storage.settings("coach_goals", {}))
+    goals = Goals() if batch is not None else Goals.model_validate(storage.settings("coach_goals", {}))
     stats = _totals(rows, goals.total, end.day, length, prev)
     categories = []
     for k, label in products.CATEGORIES.items():
         money = _totals(groups[k], goals.categories.get(k, 0), end.day, length, prior[k])
         if not groups[k] and rows and money["goal"]:
             money["difference"] = -money["pace"]
-        categories.append(dict(id=k, label=label, **money))
+        categories.append(
+            dict(id=k, label=label, lines=len(groups[k]), potential=0, swaps=0, optional=0, **money)
+        )
     categories.sort(key=lambda r: -r["spent"])
     context = household.Context()
     catalogue = storage.records()
     tips = _tips(rows, catalogue, context, start, end)
+    # Each tip already uses just the latest purchase of a given amount and product.
+    # Never add seasonal comparisons, historical prices or duplicate receipts.
+    indexed = {c["id"]: c for c in categories}
+    for tip in tips:
+        if tip["alternative"]:
+            target = indexed[tip["receipt"]["category"]]
+            target["potential"] += tip["alternative"]["saving"]
+            target["swaps"] += 1
+        elif tip["option"]:
+            indexed[tip["receipt"]["category"]]["optional"] += tip["option"]["saving"]
     # Do not silently collapse real, repeated purchases. Warn on identical imports only.
     baskets = defaultdict(list)
     for r in rows:
@@ -316,6 +471,10 @@ def report(month=None):
         as_of=day.isoformat(),
         end=end.isoformat(),
         previous_end=prev_end.isoformat(),
+        trend=_trend(months, by_month),
+        baskets=summaries,
+        batch=batch,
+        incomplete=_incomplete([b for b in summaries if batch is None or b["id"] == batch]),
         duplicates=duplicates,
         receipts=len({r["batch"] for r in rows}),
         lines=len(rows),
@@ -323,6 +482,7 @@ def report(month=None):
         weekly=round(goals.total / 4.3) if goals.total else None,
         categories=categories,
         stores=dict(stores.most_common()),
+        repeats=_repeat_choices(rows),
         tips=tips,
         next=_next(catalogue, context),
         rules=savings.rules(),

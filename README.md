@@ -18,7 +18,7 @@ Voraussetzungen sind ein NAS mit Container Manager für amd64 oder arm64, ein f�
 | Hostname | rappen.example.ch | 127.0.0.1 |
 | Port | 443 | 8731 |
 
-DSM terminiert TLS. Der Container lauscht intern auf HTTP 3000. Der Host veröffentlicht ihn ausschliesslich über Loopback. Die Adresse `RAPPEN_URL` bestimmt die sichere Cookie-Einstellung, den erlaubten Browser-Origin und die OAuth-Rücksprungadresse. Der Proxy sollte Host und Authorization durchreichen, Uploads bis mindestens 13 MiB und für OCR eine Antwortzeit von 180 Sekunden zulassen. Der Dienst benötigt den Stamm der Subdomain. Vermeide vollständige Query-Strings in Proxy-Logs. Öffne nur den benötigten HTTPS-Zugang, idealerweise über dein privates VPN.
+DSM terminiert TLS. Der Container lauscht intern auf HTTP 3000. Der Host veröffentlicht ihn ausschliesslich über Loopback. Die Adresse `RAPPEN_URL` bestimmt die sichere Cookie-Einstellung, den erlaubten Browser-Origin und die OAuth-Rücksprungadresse. Der Proxy sollte Host und Authorization durchreichen, Uploads bis mindestens 21 MiB und für OCR eine Antwortzeit von 180 Sekunden zulassen. Der Dienst benötigt den Stamm der Subdomain. Vermeide vollständige Query-Strings in Proxy-Logs. Öffne nur den benötigten HTTPS-Zugang, idealerweise über dein privates VPN.
 
 ### Einrichtung per SSH als Alternative zur DSM-Oberfläche
 
@@ -71,7 +71,7 @@ sudo docker compose ps
 ## Einkaufscoach
 
 1. Unter **Belege** einen Kassenbon hochladen. Korrigiere die erkannten Zeilen vor dem Speichern. Für zwei Packungen Milch zu je CHF 1.50 erfasst du zusammen 2 l und CHF 3.00, sofern jede Packung einen Liter enthält.
-2. Unter **Coach** einen Monat auswählen und auf Wunsch Gesamtbudget und Kategorieziele in CHF setzen. Der Coach berücksichtigt bestätigte Bons, kennzeichnet mögliche doppelte Importe und berechnet Ausgaben nach Laden und Kategorie. Ein Betrag unter dem Ziel kann auch auf fehlende Belege oder Vorräte zurückgehen.
+2. Unter **Coach** einen Monat oder einzelnen Bon auswählen. Tippe für Details und Korrekturen auf die Kategorie. Über **Verlauf** vergleichst du sechs Monate. Die Ranglisten trennen passende Angebote und mögliche Variantenwechsel. In der Monatsansicht lassen sich Gesamtbudget und Kategorieziele in CHF setzen. Der Coach berücksichtigt bestätigte Bons, kennzeichnet mögliche doppelte Importe und berechnet Ausgaben nach Laden und Kategorie. Ein Betrag unter dem Ziel kann auch auf fehlende Belege oder Vorräte zurückgehen.
 3. **Sparregel speichern** übernimmt einen konkreten Produktwechsel für den nächsten Einkauf. Die Regel prüft die aktuelle Packungsmenge und den Preis erneut. Sie lässt sich im Coach löschen.
 4. Die [Berechnungen und Schweizer Quellen](docs/Einkaufscoach.md) sowie der [Ernte- und Lagerkalender](docs/Saison.md) erklären die einzelnen Hinweise. Der Coach funktioniert ohne KI-Zugang. Eigene Belege werden dafür lokal ausgewertet.
 

@@ -50,6 +50,7 @@ jobs:
           python qa/test_cart_helper.py
           python qa/smart_touch.py --out "$RUNNER_TEMP/smart"
           python qa/coach_touch.py --out "$RUNNER_TEMP/coach"
+          python qa/coach_analytics_touch.py --width 412 --out "$RUNNER_TEMP/coach-analytics"
           wait "$documents_pid"
 
   smoke:

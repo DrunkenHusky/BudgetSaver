@@ -792,7 +792,7 @@ function documentsPage() {
  <p>${kind === 'list' ? 'Eine Zeile pro Artikel, zum Beispiel «2 × 500 g Spaghetti». Preise holt die App aus dem Katalog.' : kind === 'receipt' ? 'Übernimm bezahlte Preise in den Preisverlauf.' : 'Erfasse befristete Angebote für deinen Preisvergleich.'} Prüfe die erkannten Positionen vor dem Speichern.</p>
  <form id="upload" class="stack">
  <div class="inset stack"><label>Foto, PDF oder Textdatei<input name="file" type="file" required accept="image/jpeg,image/png,image/webp,application/pdf,text/plain"></label>
- <p class="small">Max. 12 MB · bis zu 8 PDF-Seiten · ${D.ai && kind !== 'list' ? 'OCR und lokale KI' : 'Lokale Texterkennung (OCR)'}</p></div>
+ <p class="small">Max. 20 MiB · bis zu 8 PDF-Seiten · ${D.ai && kind !== 'list' ? 'OCR und lokale KI' : 'Lokale Texterkennung (OCR)'}</p></div>
  ${submit('Datei auslesen', 'scan-text')}${btn('manual', 'pencil-line', 'Von Hand erfassen')}</form>
  ${note('Die Datei wird auf dem Rappen-Server ausgewertet und nicht archiviert. Bitte Zahlungsdaten und Kundennummern vorher abdecken.')}</section>
  <section class="card pad"><div class="spread wrap"><h2>Gespeicherte Importe</h2>${btn('nav:coach', 'piggy-bank', 'Coach', 'soft')}</div>
@@ -802,7 +802,7 @@ function documentsPage() {
       button = form.querySelector('[type=submit]'),
       file = form.elements.file.files[0],
       original = button.innerHTML
-    if (file.size > 12582912) return toast('Bitte eine Datei bis 12 MB wählen.')
+    if (file.size > 20 * 1024 * 1024) return toast('Bitte eine Datei bis 20 MiB wählen.')
     const requestedKind = kind
     button.innerHTML = ic('loader-circle', 'spin') + 'Datei wird gelesen …'
     try {
@@ -815,8 +815,10 @@ function documentsPage() {
   })
 }
 function importLine(o = {}) {
-  return `<section class="import-line">
+  return `<section class="import-line" data-promo="${o.promo ? 'yes' : 'no'}">
  <div style="grid-template-columns:1fr auto">${field('name', 'Artikel', o.name, 'text', 'required maxlength="120"')}${sq('drop', 'trash', 'Zeile entfernen', 'ghost danger')}</div>
+ ${o.promo && kind === 'receipt' ? '<small>Rabatt berücksichtigt</small>' : ''}
+ ${o.catalogue_label ? '<small>Packung aus dem ALDI-Katalog · bitte prüfen</small>' : ''}
  <div>${quantity(o.quantity)}<label>Einheit${unit(o.unit)}</label>${kind === 'list' ? '' : field('price', 'Total CHF', o.price, 'number', 'required min="0.01" step="0.01" max="10000" inputmode="decimal"')}</div>
  ${kind === 'flyer' ? field('condition', 'Bedingung, z. B. Kundenkarte', o.condition, 'text', 'maxlength="120"') : ''}</section>`
 }
@@ -824,7 +826,7 @@ function reconcileReceipt() {
   const box = $('#receiptCheck')
   if (!box) return
   const amount = $$('#lines [name=price]').reduce((sum, f) => sum + Math.round(Number(f.value) * 100), 0)
-  const printed = box.dataset.total
+  const printed = Math.round(Number($('#receiptPrinted').value) * 100)
   const difference = printed ? amount - Number(printed) : 0
   const message = difference
     ? `Die Positionen ergeben ${money(Math.abs(difference))} ${difference > 0 ? 'mehr' : 'weniger'}. Prüfe Rabatte und fehlende Zeilen.`
@@ -844,14 +846,17 @@ function review(data = {}) {
     `<form class="stack" id="review" data-kind="${kind}">
  ${data.method ? `<small>Erkennung · ${e(data.method)}</small>` : ''}
  ${(data.warnings || []).map((t) => note(e(t))).join('')}
+ ${data.receipt_check?.printed_count ? `<small>Beim Einlesen · ${data.items.length} Positionen · ${data.receipt_check.counted} von ${data.receipt_check.printed_count} Artikeln</small>` : ''}
+ ${data.receipt_check?.discount_count ? `<small>Bereits abgezogen · ${data.receipt_check.discount_count} Rabatte über ${money(data.receipt_check.discount_cents)}</small>` : ''}
  ${data.text ? `<details><summary>Erkannten Text ansehen</summary><pre>${e(data.text)}</pre></details>` : ''}
  ${shopping ? note('Nur geprüfte Artikel werden an «Meine Liste» angehängt und diese Liste wird geöffnet. Orbit und Ausgaben bleiben unverändert. Ohne Mengenangabe gilt eine Packung.') : `<div class="row"><label class="grow">Laden${select('shop', { '': 'Auswählen', ...D.shops }, data.shop, 'required')}</label>
  <div class="grow">${field('observed', kind === 'receipt' ? 'Einkaufsdatum' : 'Erfasst am', data.observed || D.date, 'date', `required max="${D.date}"`)}</div></div>
  ${kind === 'flyer' ? `<div class="row"><div class="grow">${field('start', 'Gültig ab', data.valid_from || D.date, 'date', 'required')}</div><div class="grow">${field('end', 'Gültig bis', data.valid_to, 'date', 'required')}</div></div>` : ''}
  ${note('Für jede Zeile Gesamtmenge und Gesamtpreis eintragen. Mehrere Packungen zusammenzählen.')}`}
- <div id="lines">${(data.items?.length ? data.items : [{}]).map(importLine).join('')}</div>
+ <div id="lines">${(data.items?.length ? data.items : [{}]).map((o,i) => importLine({...o, catalogue_label: data.catalogue_rows?.includes(i)})).join('')}</div>
  ${btn('line', 'plus', 'Zeile hinzufügen')}
- ${kind === 'receipt' ? `<section id="receiptCheck" data-total="${e(data.receipt_total)}">
+ ${kind === 'receipt' ? `<section id="receiptCheck">
+   ${field('receiptPrinted', 'Aufgedrucktes Total CHF', data.receipt_total ? (data.receipt_total / 100).toFixed(2) : '', 'number', 'id="receiptPrinted" min="0.01" max="999999.99" step="0.01" inputmode="decimal" placeholder="Optional"')}
    <strong id="receiptAmounts" aria-live="polite"></strong><p id="receiptDifference"></p>
    <label class="row" hidden><input id="receiptAck" type="checkbox">Abweichung geprüft und so übernehmen</label>
  </section>` : ''}
@@ -860,11 +865,14 @@ function review(data = {}) {
   )
   reconcileReceipt()
   $('#lines').addEventListener('input', reconcileReceipt)
+  $('#receiptPrinted')?.addEventListener('input', reconcileReceipt)
   submitOnce($('#review'), async (ev) => {
     const f = ev.target.elements
-    const items = $$('.import-line').map((line) =>
-      Object.fromEntries([...line.querySelectorAll('input,select')].map((el) => [el.name, el.value])),
-    )
+    const items = $$('.import-line').map((line) => {
+      const values = Object.fromEntries([...line.querySelectorAll('input,select')].map((el) => [el.name, el.value]))
+      if (line.dataset.promo === 'yes') values.promo = true
+      return values
+    })
     if (!items.length) return toast('Bitte mindestens eine Zeile eintragen.')
     if (shopping) {
       if (items.length > 100) return toast('Bitte höchstens 100 Artikel auf einmal übernehmen.')
@@ -880,6 +888,7 @@ function review(data = {}) {
       kind,
       shop: f.shop.value,
       observed: f.observed.value,
+      receipt_total: f.receiptPrinted?.value ? Math.round(f.receiptPrinted.valueAsNumber * 100) : null,
       valid_from: f.start?.value,
       valid_to: f.end?.value,
       items,
@@ -895,6 +904,7 @@ async function showImport(id) {
     lines = await api('imports/' + id)
   show(
     D.shops[b.shop] + ' · ' + date(b.observed),
+    (b.kind === 'receipt' ? btn('coachImport:' + b.id, 'piggy-bank', 'Diesen Bon auswerten', 'soft full') : '') +
     lines
       .map(
         (o) =>
@@ -1182,9 +1192,19 @@ async function act(el) {
     case 'import':
       await showImport(value)
       break
+    case 'coachImport': {
+      const receipt = D.imports.find((b) => b.id === Number(value))
+      if (receipt) {
+        coachView.setMonth(receipt.observed.slice(0, 7), receipt.id)
+        go('coach')
+      }
+      break
+    }
     case 'delimport':
-      ask('Import löschen?', 'Alle zugehörigen Preise werden auch aus dem Verlauf entfernt.', 'Löschen', () =>
-        api('imports/' + value, 'DELETE'),
+      ask('Import löschen?', 'Alle zugehörigen Preise werden auch aus dem Verlauf entfernt.', 'Löschen', async () => {
+        await api('imports/' + value, 'DELETE')
+        coachView.setMonth(undefined)
+      },
       )
       break
   }

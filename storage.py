@@ -72,6 +72,17 @@ def init():
             INSERT INTO web_products VALUES(NEW.shop, NEW.name, NEW.quantity, NEW.unit,
                                             NEW.url, ifnull(NEW.condition,'')) ON CONFLICT DO NOTHING;
         END;
+        CREATE INDEX IF NOT EXISTS receipt_dates ON prices(observed, id) WHERE source='receipt';
+        CREATE TABLE IF NOT EXISTS receipt_totals (
+            batch INTEGER PRIMARY KEY, cents INTEGER NOT NULL CHECK(cents > 0));
+        CREATE TRIGGER IF NOT EXISTS forget_receipt_total AFTER DELETE ON imports
+        BEGIN
+            DELETE FROM receipt_totals WHERE batch=OLD.id;
+        END;
+        CREATE TABLE IF NOT EXISTS coach_categories (
+            shop TEXT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL,
+            PRIMARY KEY(shop, name)
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS coach_rules (
             id INTEGER PRIMARY KEY, target TEXT NOT NULL, ceiling INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS semantic_cache (
@@ -181,13 +192,15 @@ def failure(shop, message):
         )
 
 
-def register(shop, kind, observed, rows):
+def register(shop, kind, observed, rows, *, receipt_total=None):
     with db() as c:
         rid = c.execute(
             "INSERT INTO imports(shop,kind,observed,created,count) VALUES(?,?,?,?,?)",
             (shop, kind, observed, now().isoformat(timespec="seconds"), len(rows)),
         ).lastrowid
         insert_prices(c, rows, rid)
+        if kind == "receipt" and receipt_total is not None:
+            c.execute("INSERT INTO receipt_totals(batch,cents) VALUES (?,?)", (rid, receipt_total))
         return rid
 
 
