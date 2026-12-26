@@ -350,7 +350,7 @@ def _collect_ottos(client, queries):
                 raise
 
 
-def fetch(shop: str, terms: list[str], only_search=False) -> list[dict]:
+def fetch(shop: str, terms: list[str], only_search=False, *, issues: list[str] | None = None) -> list[dict]:
     """One bounded read-only refresh. Keep successful pages if a later request fails."""
     collect = {"coop": _collect_coop, "migros": _collect_migros, "ottos": _collect_ottos}[shop]
     rows = {}
@@ -362,6 +362,8 @@ def fetch(shop: str, terms: list[str], only_search=False) -> list[dict]:
         except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
             if not rows or only_search:
                 raise
+            if issues is not None:
+                issues.append("Ein Teil der Seiten war nicht verfügbar.")
             logging.warning("%s: Teilabruf mit %s Preisen (%s)", shop, len(rows), type(exc).__name__)
     if not rows and not only_search:
         raise ValueError(f"Keine Preise aus dem Katalog von {shop} erhalten.")

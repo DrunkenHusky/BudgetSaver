@@ -132,7 +132,9 @@ async function api(path, method = 'GET', body) {
     opts.headers['Content-Type'] = 'application/json'
     opts.body = JSON.stringify(body)
   }
-  const r = await fetch('/api/' + path, opts)
+  const r = await fetch('/api/' + path, opts).catch(() => {
+    throw Error('Bitte die Verbindung prüfen und erneut versuchen.')
+  })
   if (r.status === 401 && path !== 'login') {
     clearTimeout(polling)
     location.reload()

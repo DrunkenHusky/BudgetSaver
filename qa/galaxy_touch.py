@@ -279,8 +279,11 @@ def run(a, tmp, base):
             snap("landscape")
             p.set_viewport_size({"width": w, "height": h})
             tap("nav:list")
-            if p.locator("#searchList").is_visible():
-                tap("filter")
+            # Hash navigation is asynchronous. Wait for the restored list and its active filter.
+            expect(p.locator("#searchList")).to_be_visible()
+            expect(p.locator("#searchList")).to_have_value("Tomaten")
+            tap("filter")
+            expect(p.locator("#rows .entry")).to_have_count(30)
             tap("sort")
             tap("order:name")
             expect(p.locator("#rows .entry")).to_have_count(30)

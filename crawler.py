@@ -16,7 +16,10 @@ def fetch_one(shop, terms):
             from sources.discounters import fetch
         else:
             from sources.supermarkets import fetch
-        count = storage.store_web(shop, fetch(shop, terms))
+        issues = []
+        rows = fetch(shop, terms, issues=issues)
+        warning = "Teilabruf – " + " ".join(dict.fromkeys(issues)) if issues else None
+        count = storage.store_web(shop, rows, warning=warning)
         logging.info("%s: %d Preise eingelesen", shop, count)
         return count
     except Exception as exc:

@@ -147,7 +147,7 @@ def insert_prices(c, rows, batch=None):
     )
 
 
-def store_web(shop, raw, partial=False):
+def store_web(shop, raw, partial=False, *, warning=None):
     rows = []
     for r in raw:
         try:
@@ -160,7 +160,9 @@ def store_web(shop, raw, partial=False):
     with db() as c:
         insert_prices(c, rows)
         if not partial:
-            c.execute("INSERT OR REPLACE INTO runs VALUES(?,?,?,?,NULL)", (shop, stamp, stamp, len(rows)))
+            c.execute(
+                "INSERT OR REPLACE INTO runs VALUES(?,?,?,?,?)", (shop, stamp, stamp, len(rows), warning)
+            )
     return len(rows)
 
 
