@@ -13,6 +13,7 @@ let username = '',
   snackTimer
 const pageNames = {
   list: ['shopping-basket', 'Einkauf'],
+  delivery: ['shopping-cart', 'Lieferung'],
   sales: ['tags', 'Aktionen'],
   history: ['chart-no-axes-combined', 'Preisverlauf'],
   docs: ['receipt-text', 'Belege'],
@@ -168,6 +169,7 @@ async function reload(keepSales = false) {
 async function pollRefresh() {
   if (
     modal.open ||
+    (page === 'delivery' && document.querySelector('#deliveryForm')) ||
     (page === 'docs' && document.querySelector('#upload [name=file]')?.files?.length) ||
     ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)
   ) {
@@ -215,6 +217,8 @@ function render() {
         '',
       )}</nav><div class="row tools">${btn('orbit', 'orbit', `<span>Orbit ${D.orbit.connected ? 'verbunden' : 'verbinden'}</span>`, 'orbit')}${sq('settings', 'settings', 'Einstellungen', '')}</div></div>`
   if (page === 'list') renderList()
+  if (page === 'delivery') deliveryView.render().catch((err) => toast(err.message))
+  else deliveryView.stop()
   if (page === 'sales') salesPage()
   if (page === 'history') historyPage()
   if (page === 'docs') documentsPage()
@@ -858,6 +862,20 @@ async function act(el) {
       break
     case 'singles':
       singles()
+      break
+    case 'onlineRefresh':
+      await deliveryView.compare('refresh')
+      break
+    case 'basket':
+      deliveryView.openCart(value)
+      break
+    case 'cartcopy':
+    case 'cartplan':
+      await deliveryView.copy(value, key === 'cartplan')
+      break
+    case 'packmore':
+    case 'packless':
+      await deliveryView.packs(Number(value), key === 'packmore' ? 1 : -1)
       break
     case 'sources':
       sources()

@@ -5,6 +5,7 @@ from typing import Any, Literal
 from mcp.server.mcpserver import MCPServer
 
 import crawler
+import delivery
 import orbit
 import prices
 import storage
@@ -61,6 +62,41 @@ def shopping_plan(
             amounts="Rappen",
         )
     )
+
+
+@server.tool()
+def delivery_comparison(
+    postcode: str,
+    items: list[Article] | None = None,
+    shopping_list: Literal["own", "orbit", "sample"] | None = None,
+    live: bool = False,
+    migros_slot: Literal[0, 100, 200] | None = None,
+    coop_slot: Literal[0, 500] = 0,
+    delivery_pass: bool = False,
+    first_order: bool = False,
+    additional: dict[str, int] | None = None,
+) -> dict[str, Any]:
+    """Vergleiche offene Listenpositionen mit je einer Lieferung von Migros bzw. Coop inklusive Gebühren.
+    live=True fragt fehlende Onlinepreise ab und übermittelt Suchbegriffe an beide Shops und die PLZ an Migros.
+    Sonst nur lokaler Preisstand. Zuschläge und Beträge in Rappen, Migros ohne Fenster als Spanne.
+    Nur vollständige Körbe über dem Mindestwert vergleichen. Coop ist eine Schätzung. Kein Bestellvorgang."""
+    opts = delivery.Options(
+        postcode=postcode,
+        migros_slot=migros_slot,
+        coop_slot=coop_slot,
+        delivery_pass=delivery_pass,
+        first_order=first_order,
+        additional=additional or {},
+    )
+    group = shopping_list or storage.settings()["active"]
+    rows = [i.model_dump() for i in items] if items is not None else delivery.open_rows(group)
+    data = delivery.compare(
+        rows, opts, live=live, block=live, group="input" if items is not None else group
+    )
+    for quote in data["online"].values():
+        for row in quote.get("lines", []):
+            row.pop("choices", None)
+    return concise(data)
 
 
 @server.tool()

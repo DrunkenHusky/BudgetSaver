@@ -20,6 +20,7 @@ from PIL import Image
 
 import auth
 import crawler
+import delivery
 import documents
 import orbit
 import prices
@@ -52,6 +53,8 @@ async def worker():
                 pass  # orbit_status contains the error for the UI
         if cycle % 5 == 0:
             await run_in_threadpool(crawler.refresh)
+        if cycle % 15 == 0:
+            await run_in_threadpool(delivery.scheduled)
         cycle += 1
         await asyncio.sleep(60)
 
@@ -229,6 +232,26 @@ def remove_item(pk: int):
         if not c.execute("DELETE FROM items WHERE id=? AND list!='orbit'", (pk,)).rowcount:
             raise HTTPException(409, "Artikel fehlt oder ist in Orbit.")
     return {"ok": True}
+
+
+@app.get("/api/delivery")
+def delivery_config():
+    return delivery.preferences()
+
+
+@app.post("/api/delivery/pause")
+def pause_delivery():
+    settings = storage.settings("delivery", {})
+    storage.save("delivery", dict(settings, auto=False))
+    return {"auto": False}
+
+
+@app.post("/api/delivery")
+def delivery_compare(options: delivery.Request):
+    try:
+        return delivery.compare_current(options)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
 
 
 @app.get("/api/search")
