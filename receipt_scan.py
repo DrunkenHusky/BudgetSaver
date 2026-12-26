@@ -1,8 +1,10 @@
 """Optional local fallback for photographs of a single bright, centred till receipt."""
 
+import re
+from itertools import pairwise
 from statistics import median
 
-from PIL import Image, ImageFilter
+from PIL import Image, ImageChops, ImageFilter
 
 
 def _fit(points):
@@ -76,3 +78,144 @@ def rectify(im: Image.Image) -> Image.Image | None:
     if sum(hist[185:]) < 0.70 * sum(hist) or sum(hist[:165]) < 0.005 * sum(hist):
         return None
     return gray.transform((width, height), Image.Transform.QUAD, quad, Image.Resampling.BICUBIC)
+
+
+def _strip(preview: Image.Image):
+    """Follow long bright strips even when they do not include the image centre."""
+    w, h = preview.size
+    # Join the small gaps left by print. The filter expands both edges by two pixels.
+    mask = preview.filter(ImageFilter.MaxFilter(5)).tobytes()
+    rows = []
+    for y in range(0, h, 2):
+        runs = sorted(
+            (m.span() for m in re.finditer(rb"[\xa0-\xff]+", mask[y * w : (y + 1) * w])),
+            key=lambda span: span[1] - span[0],
+            reverse=True,
+        )
+        if not runs:
+            continue
+        a, b = runs[0]
+        if not (0 < a < b < w and 12 < b - a < 0.31 * h):
+            continue
+        if len(runs) > 1 and runs[1][1] - runs[1][0] > (b - a) * 0.65:
+            continue
+        rows.append((y, a + 2, b - 2))
+    if len(rows) < h * 0.20:
+        return None
+    left = _fit([(y, a) for y, a, _ in rows])
+    right = _fit([(y, b) for y, _, b in rows])
+    if not left or not right or abs(left[0] - right[0]) > 0.06:
+        return None
+    aligned = [
+        y
+        for y, a, b in rows
+        if abs(left[0] * y + left[1] - a) <= 3 and abs(right[0] * y + right[1] - b) <= 3
+    ]
+    if len(aligned) < h * 0.20 or len(aligned) * 2 < 0.72 * (aligned[-1] - aligned[0]):
+        return None
+    tilt = (left[0] + right[0]) / 2
+
+    def ends(y, top):
+        # The first complete row crosses the lower of the two top corners.
+        a, b = left[0] * y + left[1], right[0] * y + right[1]
+        dy = (b - a) * tilt
+        adjust = min if top else max
+        return (a, y + adjust(0, dy)), (b, y + adjust(0, -dy))
+
+    tl, tr = ends(aligned[0] + 2, True)
+    bl, br = ends(aligned[-1], False)
+    corners = tl, bl, br, tr
+    if not all(0 <= x <= w and -2 <= y <= h + 2 for x, y in corners):
+        return None
+    return corners
+
+
+def _level_rows(paper: Image.Image) -> Image.Image:
+    """Straighten lines across folds by measuring local tilt in horizontal bands."""
+    w, h = paper.size
+    # Work on a small ink-density map. Dark strokes count more than faint grey shadows.
+    width = min(360, w, round(w * 2400 / h))
+    height = round(h * width / w)
+    ink = paper.resize((width, height), Image.Resampling.BILINEAR).point(lambda p: max(0, 180 - p))
+    step = round(0.22 * width)
+    radius = round(0.11 * width)
+
+    def projection(y, slope):
+        # For level text, most of the ink falls into a smaller set of scanlines.
+        transform = (1, 0, 0, slope, 1, y - radius - width / 2 * slope)
+        band = ink.transform(
+            (width, 2 * radius), Image.Transform.AFFINE, transform, Image.Resampling.BILINEAR
+        )
+        density = band.resize((1, 2 * radius), Image.Resampling.BOX).tobytes()
+        return sum(v * v for v in density)
+
+    rows = []
+    for y in range(0, height + 1, step):
+        # Allow local corrections of at most four degrees and prefer zero when tied.
+        angles = (i * 0.006 for i in range(-12, 13))
+        tilt = max(angles, key=lambda a: (projection(y, a), -abs(a)))
+        rows.append((round(y * h / height), tilt * w / 2))
+    if rows[-1][0] < h:
+        rows.append((h, rows[-1][1]))
+
+    # Adjacent bands share their boundary so no row is duplicated or cut off at a fold.
+    mesh = [((0, y, w, z), (0, y - a, 0, z - b, w, z + b, w, y + a)) for (y, a), (z, b) in pairwise(rows)]
+    return paper.transform(paper.size, Image.Transform.MESH, mesh, Image.Resampling.BICUBIC, fillcolor=255)
+
+
+def narrow(im: Image.Image) -> Image.Image | None:
+    """Return a bounded greyscale OCR candidate for an unusually long, thin receipt."""
+    if (
+        im.width < 72
+        or im.height < 400
+        or not im.height / 32 <= im.width <= im.height * 1.1
+        or im.width * im.height > 26_000_000
+    ):
+        return None
+    gray = im.convert("L")
+    # Only paper detection uses a thumbnail. Retain original detail for the perspective transform.
+    factor = min(1, 512 / max(im.size))
+    preview = gray.resize(
+        (round(im.width * factor), round(im.height * factor)), Image.Resampling.BICUBIC, reducing_gap=2
+    )
+    w, h = preview.size
+    corners = _strip(preview)
+    cropped = corners is None
+    if corners is None:
+        # A tightly cropped receipt may already occupy the whole frame.
+        if w > 0.29 * h or sum(preview.histogram()[160:]) < 0.68 * w * h:
+            return None
+        corners = ((0, 0), (0, h), (w, h), (w, 0))
+    tl, bl, br, tr = corners
+    width = (tr[0] - tl[0] + br[0] - bl[0]) / 2 * im.width / w
+    height = (bl[1] - tl[1] + br[1] - tr[1]) / 2 * im.height / h
+    if not (height >= 380 and max(72, height / 32) <= width <= 0.29 * height):
+        return None
+    scale = min(4.0, 704 / width, 3840 / height)
+    size = round(width * scale), round(height * scale)
+    quad = tuple(c for x, y in corners for c in (x * im.width / w, y * im.height / h))
+    # Correct the angle and enlarge in a single interpolation to preserve tiny characters.
+    paper = gray.transform(size, Image.Transform.QUAD, quad, Image.Resampling.BICUBIC, fillcolor=255)
+    paper.info.clear()
+    if width >= 360:
+        # Remove broad lighting gradients and strengthen fine strokes on high-resolution photos.
+        light = paper.filter(ImageFilter.GaussianBlur(round(size[0] / 58)))
+        cleaned = ImageChops.subtract(paper, light, scale=0.5, offset=255)
+        if not cropped:
+            # Mask shadows near the paper edges. Footer lines such as item counts
+            # can start closer to the edge than the product columns.
+            footer = round(size[1] * 0.75)
+            for top, bottom, fraction in ((0, footer, 0.06), (footer, size[1], 0.03)):
+                margin = round(size[0] * fraction)
+                cleaned.paste(255, (0, top, margin, bottom))
+                cleaned.paste(255, (size[0] - margin, top, size[0], bottom))
+    else:
+        # Small receipts have too little stroke detail for aggressive contrast enhancement.
+        light = paper.resize((size[0] // 20, size[1] // 20), Image.Resampling.BOX)
+        light = light.filter(ImageFilter.MaxFilter(3)).resize(size, Image.Resampling.BILINEAR)
+        cleaned = ImageChops.subtract(paper, light, offset=240)
+    inset = size[0] // 14
+    hist = cleaned.crop((inset, inset, size[0] - inset, size[1] - inset)).histogram()
+    if not 0.003 < sum(hist[:180]) / sum(hist) < 0.3:
+        return None
+    return _level_rows(cleaned) if width >= 360 else cleaned

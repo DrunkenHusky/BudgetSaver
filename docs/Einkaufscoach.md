@@ -2,6 +2,15 @@
 
 Der Coach vergleicht bestätigte Kassenbons eines Kalendermonats mit heutigen Angeboten, früheren Preisen und eigenen Zielen. Der Monat des letzten Imports lässt sich im Auswahldialog wechseln. Alle Vergleiche laufen im BudgetSaver-Container. Die Berichte lösen keine Modellanfragen, Bestellungen oder Änderungen in Orbit aus.
 
+## Einen Einkauf prüfen und Monate vergleichen
+
+1. Unter **Belege** einen gespeicherten Bon öffnen und **Diesen Bon auswerten** wählen. Die Auswertung enthält die bezahlten Zeilen, die acht Warengruppen und die Spartipps dieses Einkaufs. Weicht die erfasste Summe vom gespeicherten Bonbetrag ab, wird die Differenz angezeigt.
+2. Über **Ausgaben** eine Kategorie antippen. Jede Zeile zeigt die Zuordnung. Eine Änderung gilt im ganzen Haushalt für denselben Artikelnamen beim selben Händler, auch rückwirkend und auf künftigen Bons. Mit **Automatisch** lässt sich die eigene Zuordnung entfernen. Sie bleibt unabhängig von einzelnen Importen gespeichert.
+3. **Ganzen Monat anzeigen** fasst alle bestätigten Bons des Monats zusammen. Die Balken zeigen den Anteil der Kategorie an diesen Ausgaben. Monatsziele und der Vergleich zum Vormonat beziehen sich auf die Monatsansicht.
+4. Unter **Verlauf** eine Kategorie und eine Säule auswählen. Der Verlauf enthält immer die letzten sechs Kalendermonate bis zum ausgewählten Monat und alle Bons dieser Monate. Ein Strich bedeutet, dass Belege fehlen. Null bedeutet, dass Bons erfasst wurden, aber diese Kategorie fehlte. Ein Stern kennzeichnet eine Abweichung vom Bonbetrag.
+
+Die Chat-App erhält über `shopping_coach(month="JJJJ-MM")` dieselben Zahlen in Rappen. Für einen einzelnen Einkauf zusätzlich die gewünschte ID aus `baskets` als `batch` angeben. In der Antwort beschreibt `trend` ganze Monate, `incomplete` zählt abweichende Bons in der Auswahl.
+
 ## Ausgaben einordnen
 
 - Die App zählt die bezahlte Summe jeder erfassten Bonzeile genau einmal pro Import. Prospekte und offene Einkaufslisten zählen nicht als Ausgaben. Gleiches Datum, gleicher Laden und identische Bonpositionen ergeben eine Warnung. Lösche einen versehentlich doppelt importierten Bon unter **Belege**. Der Coach zieht ihn nicht eigenmächtig ab.
@@ -18,6 +27,12 @@ Der Coach vergleicht bestätigte Kassenbons eines Kalendermonats mit heutigen An
 4. **Vorrat prüfen.** Für offene Artikel vergleicht die App die letzten sieben Tage mit der Einkaufsliste. Eine schon gekaufte Produktgruppe löst die Bitte aus, den Vorrat zu prüfen. Enthalten die Packungen mindestens 20 % mehr als gewünscht, erscheint die Mehrmenge. Diese Grenzen sind Faustregeln des Coachs. [foodwaste.ch](https://foodwaste.ch/wissen/5-schritte-gegen-food-waste/) und [Save Food](https://www.savefood.ch/de/das-kannst-du-tun/einkaufsplanung.html) empfehlen, Vorräte und den tatsächlichen Bedarf bei Grosspackungen zu berücksichtigen.
 
 Angebote sind Momentaufnahmen aus den verfügbaren Sortimenten. Coop-Onlinepreise dienen für Filialen als Näherung. Angebot, Packung, Qualität, Herkunft, Zutaten und Lagerbestand vor dem Kauf kontrollieren. Vergleichbare Titel garantieren keine identische Zusammensetzung oder Allergieverträglichkeit. Die App addiert die einzelnen Unterschiede nicht zu einer angeblich bereits erzielten Ersparnis.
+
+## Sparmöglichkeiten nach Kategorie
+
+Die Rangliste für passende Alternativen summiert die Differenzen pro Kategorie. Sie zeigt, wie viel der nächste Kauf der verglichenen Mengen beim gleichen Händler heute weniger kosten könnte. Ein Tipp zählt einmal für den letzten Einkauf desselben Produkts in derselben Menge. Oben in der Rangliste kann daher eine andere Kategorie stehen als bei den Ausgaben. Antippen öffnet die passenden Tipps.
+
+**Andere Varianten prüfen** trennt mögliche Marken-, Sorten- und Grössenwechsel ab. Bisher berücksichtigt der Coach hier Cornichons, Salami und alkoholfreies Bier. Diese Optionen sind keine automatischen Sparregeln. Vergleiche insbesondere Abtropfgewicht, Zutaten und die zusätzliche Menge. Im Abschnitt **Wie viel brauchst du wirklich?** lässt sich für mehrfach gekaufte Positionen jeweils eine weniger durchrechnen. Das ist nur sinnvoll, wenn der Vorrat reicht. Die Beispiele können sich überschneiden und dürfen nicht zusammengezählt werden.
 
 ## Sparregeln
 

@@ -29,6 +29,8 @@ ALDI_CATEGORIES = {
     "fleisch": "poulet|fleisch|rind|wurst|schinken",
     "vorraete/backzutaten": "mehl|zucker|hefe",
     "alkoholfreie-getraenke": "wasser|kaffee|saft|getränk|tee",
+    "alkoholfreie-getraenke/alkoholfreie-weine-spirituosen-biere": "alkoholfrei|bier",
+    "fleisch/charcuterie-wurstwaren": "schinken|wurst|salami|charcuterie",
     "tiefpreisversprechen": "tiefpreis",
     "gekuehlte-produkte": "pizza|teig",
     "vorraete/dressings-oele-saucen": "öl|sauce|essig",

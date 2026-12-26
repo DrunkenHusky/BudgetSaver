@@ -30,6 +30,8 @@ class Import(BaseModel):
     valid_from: str | None = None
     valid_to: str | None = None
     items: list[Position] = Field(min_length=1, max_length=300)
+    # Printed total in Rappen. The sum of the confirmed lines remains authoritative.
+    receipt_total: int | None = Field(None, gt=0, le=99999999, strict=True)
 
 
 class Settings(BaseModel):

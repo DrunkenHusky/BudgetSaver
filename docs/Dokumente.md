@@ -29,6 +29,10 @@ Ein Foto kann Ziffern, Dezimaltrennzeichen und Packungseinheiten falsch wiederge
 
 Wenn ein Bon-Total lesbar ist, rechnet die App die erfassten Preise laufend zusammen. Eine Abweichung muss vor dem Speichern behoben oder ausdrücklich bestätigt werden. Bei zwei Summen mit einer klar gekennzeichneten Rundung bis zwei Rappen zählt der Betrag vor der Rundung. Der Coach verwendet die bestätigten Zeilen. Gutscheine und Gesamtrabatte werden nicht automatisch auf einzelne Produkte verteilt. Auch bei übereinstimmenden Summen sind Produktnamen, Anzahl und Einheit zu prüfen.
 
+Bei langen, schmalen Bons sucht die App nach dem Papier im Foto und korrigiert die Schräglage. Bei ALDI erkennt sie unter anderem separate Gewichtszeilen, Stückpreise und unmittelbar folgende, zum Produktpreis passende Prozentrabatte. Die App zeigt die Zahl der erkannten Artikel neben der gedruckten Stückzahl an, sofern diese lesbar ist. Ein Mehrfachkauf kann eine einzige Preiszeile ergeben. Das aufgedruckte Total lässt sich in der Vorschau ergänzen oder korrigieren. Nach dem Speichern ist ein abweichender Bon im [Einkaufscoach](Einkaufscoach.md) gekennzeichnet.
+
+Bei ALDI ergänzt die Vorschau einzelne abgekürzte Produktnamen oder Packungsgrössen, wenn Artikelnummer, Beschreibung und Preis zu einem eindeutigen aktuellen Angebot im lokalen Katalog passen. Bereits erkannte Gewichte und Volumina müssen übereinstimmen. Solche Zeilen sind markiert. Der Bon wird dafür an keinen Händler geschickt. Die Auswertung klappt auch ohne Katalog, dann fehlen unter Umständen Vergleiche.
+
 ## Lokale Erkennung
 
 `documents.extract` verwendet zuerst eine vorhandene PDF-Textebene. Bei Fotos sowie PDF-Seiten ohne lesbaren Preis versucht Tesseract die Texterkennung. Regeln für Schweizer Beträge, Datumsbereiche, Gewicht, Volumen, Mehrfachpackungen und Kartenrabatte liefern auch ohne Sprachmodell Vorschläge. Die Regeln sind auf deutschsprachige Dokumente abgestimmt.
@@ -36,10 +40,10 @@ Wenn ein Bon-Total lesbar ist, rechnet die App die erfassten Preise laufend zusa
 Auf Debian und Ubuntu installieren die folgenden Pakete Poppler und deutsche OCR-Sprachdaten.
 
 ```sh
-sudo apt-get install poppler-utils tesseract-ocr tesseract-ocr-deu
+sudo apt-get install poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng
 ```
 
-Falls nur englische Tesseract-Sprachdaten installiert sind, verwendet der Parser diese. Der Parser verarbeitet PDF, JPEG, PNG, WebP und UTF-8-Dateien mit der Endung `.txt`. Grenzen pro Import sind 12 MiB, 26 Megapixel pro Foto, acht PDF-Seiten, 40 000 Zeichen und 100 Positionen. Bei grösseren Prospekten mehrere Teilbereiche einzeln einlesen.
+Falls nur englische Tesseract-Sprachdaten installiert sind, verwendet der Parser diese. Der Parser verarbeitet PDF, JPEG, PNG, WebP und UTF-8-Dateien mit der Endung `.txt`. Grenzen pro Import sind 20 MiB, 26 Megapixel pro Foto, acht PDF-Seiten, 40 000 Zeichen und 100 Positionen. Bei grösseren Prospekten mehrere Teilbereiche einzeln einlesen.
 
 ## Optionales Modell über Ollama
 
@@ -56,6 +60,8 @@ export OLLAMA_VISION=1
 ```
 
 Standard ist `127.0.0.1`. Bei Docker ist das der App-Container selbst. Für Ollama auf einem anderen Gerät kann `OLLAMA_HOST` auf eine private IPv4-Adresse gesetzt werden, etwa `192.168.1.50`. Damit werden Dokumentinhalte per HTTP an genau diesen Rechner gesendet. Nur im vertrauenswürdigen Heimnetz einsetzen. Der Parser verwendet weder Umgebungs-Proxys noch Weiterleitungen und lehnt als Cloud-Modell erkennbare Einträge ab. Der Ollama-Dienst selbst muss vertrauenswürdig und für lokalen Betrieb eingerichtet sein.
+
+Wenn die regelbasierte Auswertung eines Bons ohne Warnung zu Laden, Datum und aufgedruckter Summe passt und auch eine erkannte Stückzahl stimmt, entfällt die Modellanfrage. Damit bleiben geprüfte Rabatte und Mengen erhalten.
 
 Das Modell erhält maximal 12 000 Zeichen und bei eingeschalteter Bilderkennung verkleinerte Bilder ohne EXIF-Daten. Die Ausgabe wird gegen ein JSON-Schema geprüft. Bei einem Fehler oder einer ungültigen Antwort bleiben die regelbasierten Vorschläge mit einem Hinweis erhalten. Bei langen oder grafikreichen Prospekten können Positionen fehlen. Auch formal gültige Antworten können falsche Daten enthalten.
 

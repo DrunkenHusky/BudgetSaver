@@ -48,7 +48,7 @@ _FAMILIES = {
         "Vollmilch": "",
         "Magermilch": "",
         "Milchdrink": "Drinkmilch",
-        "Eier": "Ei Freilandeier Bodenhaltungseier Frischeier",
+        "Eier": "Ei Freilandeier Bodenhaltungseier Bodeneier Frischeier",
         "Butter": "Vorzugsbutter Kochbutter Tafelbutter Markenbutter",
         "Mozzarella": "Mozzarelline",
         "Gruyère": "",
@@ -105,22 +105,70 @@ _WORDS = {
 }
 _GROUP = {label: key for key, families in _FAMILIES.items() for label in families}
 
+# A flavour or ingredient on these labels must not create a saving for the ingredient.
+_HOUSEHOLD = re.compile(
+    r"waschmittel|waschpulver|waschgel|weichspuler|spulmittel|geschirrspul|reiniger|"
+    r"zahn(?:pasta|creme|burste|seide)|shampoo|dusch(?:gel|creme)|seife|kosmetik|rasier|"
+    r"handcreme|bodylotion|\bdeo(?:dorant|spray)?\b|wattepad|wattestab|"
+    r"windeln?|feuchttuch|pflegetuch|schnuller|nuggi|schoppen|sauglings|anfangsmilch|folgemilch|"
+    r"\bbaby ?(?:artikel|pflege|tuch|ol\b|creme|milch|brei|nahrung|glaschen|shampoo|feucht)|"
+    r"haushalt|kehricht|\bto ?pa\b|kuchen(?:papier|rolle|tuch)|papierhandtuch|putzmittel|allzwecktuch|"
+    r"backpapier|(?:alu(?:minium)?|frischhalte|klarsicht) ?folie|gefrierbeutel|abfallsack|"
+    r"mullsack|trag(?:tasche|sack)|mehrwegbeutel|taschentuch|servietten"
+)
+_PANTRY = re.compile(
+    r"konserv|dosen(?:mais|tomaten|obst|frucht|gemuse|bohnen|erbsen)|eingelegt|"
+    r"cornichons|essiggurken|gewurzgurken|ananas in scheiben|"
+    r"pelati|passierte tomaten|tomaten (?:passiert|geh\b|gehackt|geschalt|gewurfelt)|"
+    r"(?:gehackte|geschalte|gewurfelte) tomaten|tomatenpuree|"
+    r"\w*teig\b|teigwaren|tagliatelle|spatzli|spatzle|nudeln|hornli|"
+    r"back(?:zutat|pulver|hefe|mischung|kakao|aroma)|hefe\b|kuverture|"
+    r"(?:mais|speise|kartoffel)starke|(?:vanille|vanillin|puder)zucker|natron\b"
+)
+_FROZEN = re.compile(r"\b(?:t ?k\b|frozen|tief ?(?:ge)?kue?hl|tiefgefror|gefror|surgele|surgelat)")
+
 # Secondary categories also cover mixtures, prepared foods and non-comparable goods.
+# Order matters, e.g. Kuchenteig is a baking ingredient, Rahmspinat a vegetable.
+# OCR sometimes drops a final l or misreads ö as é. Only relax category hints.
 _CATEGORY_HINTS = {
-    "household": r"waschmittel|waschpulver|weichspuler|spulmittel|geschirrspul|reiniger|zahn(pasta|creme)|windeln?|shampoo|duschgel|seife|kosmetik|feuchttucher|haushalt|kehricht|kuchenpapier|papierhandtuch|putzmittel",
-    "treats": r"schoko|schoggi|chips|snack|guetzli|keks|gummibar|fruchtgummi|bonbon|riegel|waffel|biscuit|popcorn|glace|pralin|nusse|dessert|gipfeli|kuchen|torte",
-    "drinks": r"saft|wasser|limonade|cola|rivella|limo\b|kaffee|espresso|cappuccino|tee\b|bier\b|\bwein\b|rotwein|weisswein|sirup|smoothie|getrank|haferdrink|hafermilch|mandelmilch|sojamilch|fanta|panache|soda",
-    "staples": r"brot|mehl|\breis|teigwaren|pasta|nudeln|musli|flocken|cerealien|tomatenmark|sauce|sugo|pesto|suppe|pizza|ravioli|konfitu|salz|essig|bohnen|tofu|toast|zopf|auflauf|baguette|gratin|kartoffeltaschen|magronen|hornli|spiralen",
-    "dairy": r"milch|rahm|butter|kase|eier|jog(h)?urt|quark|emmental|mozzarella|fondue|raclette|gruyere",
-    "meat": r"fleisch|poulet|hahnchen|wurst|fisch|lachs|schinken|speck|rind|schwein|salami|cervelat|thun|forelle|hack|crevetten|sardell|sardin",
-    "produce": r"gemuse|frucht|salat|tomaten|gurken|kartoffel|apfel|bananen|beeren|melone|kiwi|mango|mandarine|ananas|peperoni|spinat|aubergine|pilze|spargel",
+    "treats": (
+        r"schoko|schoggi|chips|snack|guetzli|keks|gummibar|fruchtgummi|bonbon|riegel|waffel|biscuit|"
+        r"popcorn|glace|pralin|nusse|dessert|gipfeli|kuchen|torte|uberraschungs ?ei|kinder eier|"
+        r"eisschale|kaugummi|nuss(?:mix|mischung|variation)"
+    ),
+    "drinks": (
+        r"saft(?!schinken)|wasser|limonade|cola|rivella|limo\b|kaffee|espresso|cappuccino|tee\b|"
+        r"bier\b|\bwein\b|rotwein|weisswein|sirup|smoothie|getrank|haferdrink|hafermilch|"
+        r"mandelmilch|sojamilch|fanta|panache|soda|sinalco|gazzosa|oran zitro|ice ?tea|alkoholfrei"
+    ),
+    "staples": (
+        r"brot|mehl|\breis|pasta|mue?sli|flocken|cerealien|tomatenmark|sauce|sugo|pesto|suppe|pizza|"
+        r"ravioli|konfitu|salz|essig|tofu|toast|zopf|auflauf|baguette|gratin|kartoffeltaschen|"
+        r"magronen|spiralen|zwieback|bouillon|gewurz|krauter der provence|pfeffer\b|"
+        r"\bpommes(?:$| fr| \d)|bagel|ketchup|mayo|bretchen\b|\w+meh\b"
+    ),
+    "dairy": (
+        r"milch|rahm(?! ?spinat)|butter|kae?se|eier|ruhrei|jog(h)?urt|quark|emmental|mozzarella|"
+        r"fondue|raclette|gruyere|creme fraiche|babybel|danonino|cott(?:age)? ch"
+    ),
+    "meat": (
+        r"fleisch|poulet|hahnchen|wurst|fisch|lachs|schinken|speck|rind|schwein|salami|cervelat|"
+        r"thun|forelle|hack\b|hackfl|gehacktes|crevetten|sardell|sardin|wienerli|cipollata|schubli|"
+        r"grillw\b|bergluftstange"
+    ),
+    "produce": (
+        r"gemue?se|\bgem (?:mix|misch)|frucht|salat|tomaten|gurken|kartoffel|apfel|bananen|beeren|"
+        r"melone|kiwi|kaki|mango|mandarine|ananas|peperoni|spinat|aubergine|pilze|spargel|"
+        r"datteln?|zucker ?mais|maiskolben|"
+        r"krauter|schnittlauch|petersilie|rosenkohl|erbsen|kurbis|grune bohnen|bohnen grun"
+    ),
 }
 
 _GARDEN = re.compile(r"\b(?:seeds?|saatgut|saatband|setzlinge?|jungpflanzen?|\w*samen)\b")
 _MIXED = re.compile(
-    r"\b(?:mix|zubereitung|ersatz|alternative|pulver|nuggets|dippers|cordon|"
-    r"bolognese|carbonara|gemusebanane|paniert|mariniert|gewurzt|wurzlake|"
-    r"gerauchert|gekocht|gerieben|tomatensauce|konserven|konserve|dosen|kapseln|instant|"
+    r"\b(?:\w*mix|zubereitung|ersatz|alternative|pulver|nuggets|dippers|cordon|"
+    r"bolognese|carbonara|gemusebanane|paniert|ma[rn]in(?:iert\w*)?|gewurzt|wurzlake|"
+    r"(?:ge)?rae?ucher\w*|smoked|gekocht|gerieben|ger|tomatensauce|dosen?|kapseln|instant|danonino|"
     r"feucht\w*|babynahrung|adult|junior|dreamies|hund|katze|max|huhn|"
     r"pancake|porridge|marzipan|cornichons|sprossen|nectar|zwieback|toast|pita|"
     r"pastagericht|pizzen|curry|flips|pops|sedanini|spaghettini|kinder|"
@@ -129,7 +177,7 @@ _MIXED = re.compile(
     r"auflauf|gratin|rosti|topf|speck|kartoffeltaschen|antipasti|baguette|gefullt|"
     r"sardellen\w*|sardinen|thunfisch\w*|lachsseite|raclettescheiben|schmelzkase\w*|"
     r"gewurz\w*|cinque p|loops|soda|fanta|panache|brausetabletten|kuverture|cailler|"
-    r"magronen|hornli|nudeln|spiralen|ab \d+ monat\w*|"
+    r"magronen|hornli|nudeln|spiralen|zucker mais|ab \d+ monat\w*|"
     r"\w*(?:wurst|sauce|marinade|proteinjoghurt)|"
     r"\w*(?:futter|mischung|saft|ketchup|samen|schokolade|riegel|aufstrich|"
     r"keks|geback|teig|zopf|waffeln|fleischkase|paniermehl|kartoffelstock))\b"
@@ -140,9 +188,13 @@ _MIXED = re.compile(
 def family(name: str) -> str | None:
     """A short German label for a single recognisable product, or no safe family."""
     title = prices.norm(name)
+    # Passata is strained tomato, not fresh, peeled or chopped tomato.
+    title = re.sub(r"\bpassierte tomaten\b", "passata", title)
     words = set(title.split())
     labels = {_WORDS[w] for w in words if w in _WORDS}
-    if not labels or _GARDEN.search(title):
+    if not labels or _GARDEN.search(title) or _FROZEN.search(title) or _PANTRY.search(title):
+        return None
+    if _HOUSEHOLD.search(title) and not labels.intersection(_FAMILIES["household"]):
         return None
     if _MIXED.search(title.replace("apfelsaft", "").replace("orangensaft", "")):
         return None
@@ -183,7 +235,7 @@ def family(name: str) -> str | None:
         return None
     if label == "Milch" and words.intersection({"kokos", "kokosnuss", "reis", "hafer", "soja"}):
         return None
-    if label == "Zucker" and "ohne" in words:
+    if label == "Zucker" and words.intersection({"ohne", "puder", "mais"}):
         return None
     if label == "Joghurt Nature" and not words.intersection({"nature", "natur", "naturejoghurt"}):
         return None
@@ -202,9 +254,17 @@ def category(name: str) -> str:
     title = prices.norm(name)
     if _GARDEN.search(title) or re.search(r"\b(?:katzenfutter|hundefutter|tierbedarf|tierfutter)\b", title):
         return "other"
+    if _HOUSEHOLD.search(title):
+        return "household"
+    if _PANTRY.search(title):
+        return "staples"
+    if re.search(r"\bdosen?\b", title) and re.search(_CATEGORY_HINTS["produce"], title):
+        return "staples"
     for key, pattern in _CATEGORY_HINTS.items():
         if re.search(pattern, title):
             return key
+    if "bohnen" in title:
+        return "staples"
     for word in title.split():
         if word in _WORDS:
             return _GROUP[_WORDS[word]]
@@ -234,8 +294,6 @@ _FEATURES = (
     r"\bsurchoix",
     r"\brezent",
     r"\bextra (?:vergine|virgine|nativ)",
-    r"\bfreiland",
-    r"\bbodenhaltung",
     r"\bkochbutter",
     r"\b(?:vorzugs|tafel)butter",
     r"\bgeschnetzelt",
@@ -245,7 +303,6 @@ _FEATURES = (
     r"\b(?:buffel|bufala|bufflonne)",
     r"\b(?:still|ohne kohlensaure|naturelle)\b",
     r"\b(?:sprudel|kohlensaurehaltig)\b",
-    r"\b(?:tk\b|tiefgekuhl|tiefgefror|gefror)",
     r"\bohne haut\b",
     r"\bmit haut\b",
     r"\breibkase\b",
@@ -274,6 +331,11 @@ _RICE = {
 # A shared ingredient is not enough when a different preparation, portion
 # or cooking property changes what the family can make with it.
 _VARIANTS = {
+    "Eier": (r"\b(?:freiland|freil\b|frl\b)", r"\b(?:boden|bod\b|bh\b)"),
+    "Halbrahm": (r"\b(?:sauer|saur)",),
+    "Vollrahm": (r"\b(?:sauer|saur)",),
+    "Peperoni": (r"\brot", r"\bgelb", r"\bgrun"),
+    "Äpfel": (r"\bpink lady", r"\bgala\b", r"\bgranny smith", r"\bgolden delicious"),
     "Reis": (r"\bnatur", r"\brot", r"\bschwarz"),
     "Kartoffeln": (r"mehlig", r"fest ?kochend", r"vorwiegend", r"raclette", r"patatli|baby"),
     "Haferflocken": (r"fein|zart", r"grob|kernig|grossblatt"),
@@ -374,7 +436,7 @@ def candidate(receipt: dict, products: list[dict], context: household.Context) -
             or _purchase_name(name) == _purchase_name(title)
             or not comparable(title, name)
             or context.blocked(name)
-            or "tiefgekuhlt" in prices.norm(product.get("delivery_note") or "")
+            or _FROZEN.search(prices.norm(product.get("delivery_note") or ""))
         ):
             continue
         # Raw history can still contain yesterday's superseded web price.
